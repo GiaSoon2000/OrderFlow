@@ -10,6 +10,7 @@ import {
   QrCode,
   Printer,
   ClipboardList,
+  History,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -36,6 +37,7 @@ const countryAdminLinks: NavLink[] = [
 const restaurantAdminLinks: NavLink[] = [
   { href: "/restaurant-admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/restaurant-admin/orders", label: "Live Orders", icon: ClipboardList },
+  { href: "/restaurant-admin/transactions", label: "Transaction History", icon: History },
   { href: "/restaurant-admin/menu", label: "Menu", icon: UtensilsCrossed },
   { href: "/restaurant-admin/qr", label: "QR Codes", icon: QrCode },
   { href: "/restaurant-admin/printers", label: "Printers", icon: Printer },
