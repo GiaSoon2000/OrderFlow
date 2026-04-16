@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback } from 'react';
@@ -22,7 +23,6 @@ import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info } from
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 
 interface OrderUIProps {
@@ -80,36 +80,37 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
     const syncStateFromStorage = () => {
         const orderInStorage = getActiveOrderForTable();
 
-        setActiveOrder(currentActiveOrder => {
-            if (JSON.stringify(orderInStorage) === JSON.stringify(currentActiveOrder)) {
-                return currentActiveOrder; 
-            }
-
+        if (JSON.stringify(orderInStorage) !== JSON.stringify(activeOrder)) {
             if (orderInStorage) {
                 const cartItems: CartItem[] = orderInStorage.items.map(item => {
                     const menuItem = items.find(mi => mi.name === item.name);
                     return { ...menuItem!, ...item };
                 }).filter(Boolean);
+
+                setActiveOrder(orderInStorage);
                 setCart(cartItems);
                 setPax(orderInStorage.pax);
                 setOrderType(orderInStorage.orderType);
                 setScreen('status');
             } else {
-                if (currentActiveOrder) {
-                    startNewOrder();
-                } else {
-                    setScreen('setup');
-                }
+                // No active order in storage, so reset to start a new one.
+                // This handles the case where an order is completed or cancelled by an admin.
+                startNewOrder();
             }
-            return orderInStorage;
-        });
+        } else if (orderInStorage && activeOrder?.status !== orderInStorage.status) {
+            // The order object is the same, but the status might have changed.
+            setActiveOrder(orderInStorage);
+            if (screen !== 'status') {
+                setScreen('status');
+            }
+        }
     };
 
-    syncStateFromStorage();
-    window.addEventListener('storage', syncStateFromStorage);
+    syncStateFromStorage(); // Initial sync
+    window.addEventListener('storage', syncStateFromStorage); // Listen for changes from other tabs
 
     return () => window.removeEventListener('storage', syncStateFromStorage);
-  }, [getActiveOrderForTable, items, startNewOrder]);
+  }, [getActiveOrderForTable, items, startNewOrder, activeOrder, screen]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -148,14 +149,18 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
 
     try {
         let allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]');
-        let newActiveOrder: Order;
         
-        if (activeOrder) { // Update existing order (add-on)
-            newActiveOrder = { ...activeOrder, items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })), totalAmount: totalPrice, pax, orderType };
-            allOrders = allOrders.map(o => o.id === activeOrder.id ? newActiveOrder : o);
+        // Defensive check: is the current order in the UI still active in the "DB"?
+        const currentOrderInDb = activeOrder ? allOrders.find(o => o.id === activeOrder.id) : null;
+        const isOrderStillActive = currentOrderInDb && currentOrderInDb.status !== 'completed' && currentOrderInDb.status !== 'cancelled';
+
+        if (activeOrder && isOrderStillActive) { // Update existing order (add-on)
+            const updatedOrder: Order = { ...activeOrder, items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })), totalAmount: totalPrice, pax, orderType };
+            allOrders = allOrders.map(o => o.id === activeOrder.id ? updatedOrder : o);
+            setActiveOrder(updatedOrder);
             toast({ title: "Order Updated", description: "Your new items have been added." });
         } else { // Create new order
-            newActiveOrder = {
+            const newOrder: Order = {
                 id: `order-${Date.now()}`,
                 restaurantId: restaurant.id,
                 tableId,
@@ -167,14 +172,14 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
                 pax,
                 orderType,
             };
-            allOrders = [newActiveOrder, ...allOrders];
+            allOrders = [newOrder, ...allOrders];
+            setActiveOrder(newOrder);
             toast({ title: "Order Placed!", description: "Your order has been sent to the kitchen." });
         }
         
         localStorage.setItem('orders', JSON.stringify(allOrders));
-        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('storage')); // Notify other tabs
         
-        setActiveOrder(newActiveOrder);
         setScreen('status');
 
     } catch (e) {
