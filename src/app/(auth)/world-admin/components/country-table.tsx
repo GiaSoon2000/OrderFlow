@@ -41,15 +41,23 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import type { Country } from "@/lib/types";
+import type { Country, Restaurant } from "@/lib/types";
 import { countries as initialCountries } from "@/lib/data";
 
-export function CountryTable() {
+export function CountryTable({ restaurants }: { restaurants: Restaurant[] }) {
   const [countries, setCountries] = React.useState<Country[]>(initialCountries);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [currentCountry, setCurrentCountry] = React.useState<Country | null>(null);
   const { toast } = useToast();
+
+  const restaurantsPerCountry = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const restaurant of restaurants) {
+        counts[restaurant.countryId] = (counts[restaurant.countryId] || 0) + 1;
+    }
+    return counts;
+  }, [restaurants]);
 
   const handleEdit = (country: Country) => {
     setCurrentCountry(country);
@@ -123,7 +131,7 @@ export function CountryTable() {
                     {country.status}
                   </Badge>
                 </TableCell>
-                <TableCell>25</TableCell>
+                <TableCell>{restaurantsPerCountry[country.id] || 0}</TableCell>
                 <TableCell>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>

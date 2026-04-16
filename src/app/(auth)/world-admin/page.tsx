@@ -1,9 +1,17 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Globe, Building, DollarSign, ListOrdered } from "lucide-react";
 import { CountryTable } from "./components/country-table";
-import { countries, restaurants, orders } from "@/lib/data";
+import { countries, restaurants, orders as allInitialOrders } from "@/lib/data";
+import type { Order } from "@/lib/types";
 
 export default function WorldAdminDashboard() {
+  // In a real app, this would be fetched from a persistent database.
+  // For this demo, we can assume localStorage holds the most current order data.
+  // This component is a Server Component, so we cannot access localStorage directly.
+  // We will use the initial data as a fallback. A more robust solution would
+  // involve an API route or server action to fetch this data.
+  const orders: Order[] = allInitialOrders.map(o => ({...o, createdAt: new Date(o.createdAt)}));
+
   const totalRevenue = orders.reduce((sum, order) => sum + order.totalAmount, 0);
   const totalOrders = orders.length;
   const activeCountries = countries.filter(c => c.status === 'active').length;
@@ -19,7 +27,7 @@ export default function WorldAdminDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">${totalRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-            <p className="text-xs text-muted-foreground">+20.1% from last month</p>
+            <p className="text-xs text-muted-foreground">Across all restaurants</p>
           </CardContent>
         </Card>
         <Card>
@@ -29,7 +37,7 @@ export default function WorldAdminDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">+{totalOrders.toLocaleString()}</div>
-            <p className="text-xs text-muted-foreground">+180.1% from last month</p>
+            <p className="text-xs text-muted-foreground">From all time</p>
           </CardContent>
         </Card>
         <Card>
@@ -55,7 +63,7 @@ export default function WorldAdminDashboard() {
       </div>
       <div>
         <h2 className="text-2xl font-bold tracking-tight my-4">Country Management</h2>
-        <CountryTable />
+        <CountryTable restaurants={restaurants} />
       </div>
     </>
   );
