@@ -1,0 +1,88 @@
+export type UserRole = "WorldAdmin" | "CountryAdmin" | "RestaurantAdmin";
+
+export interface User {
+  id: string;
+  email: string;
+  role: UserRole;
+  countryId?: string;
+  restaurantId?: string;
+}
+
+export interface Country {
+  id: string;
+  name: string;
+  status: "active" | "inactive";
+}
+
+export interface Restaurant {
+  id: string;
+  name: string;
+  countryId: string;
+  address: string;
+  status: "active" | "inactive";
+  stripeAccountId: string;
+  createdAt: Date;
+}
+
+export interface Menu {
+  id: string;
+  restaurantId: string;
+  name: string;
+}
+
+export interface MenuCategory {
+  id: string;
+  menuId: string;
+  name: string;
+  sortOrder: number;
+}
+
+export interface MenuItem {
+  id: string;
+  categoryId: string;
+  name:string;
+  description: string;
+  price: number;
+  imageUrl: string;
+  available: boolean;
+  imageHint: string;
+  station: "kitchen" | "bar" | "dessert";
+}
+
+export interface QRTable {
+  id: string;
+  restaurantId: string;
+  tableName: string;
+  qrUrl: string;
+  status: "active" | "inactive";
+}
+
+export type OrderStatus = "new" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
+export type PaymentStatus = "pending" | "paid" | "failed";
+
+export interface OrderItem {
+  name: string;
+  quantity: number;
+  price: number;
+  station: "kitchen" | "bar" | "dessert";
+}
+
+export interface Order {
+  id: string;
+  restaurantId: string;
+  tableId: string;
+  items: OrderItem[];
+  totalAmount: number;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  createdAt: Date;
+}
+
+export interface Printer {
+  id: string;
+  restaurantId: string;
+  name: string;
+  ipAddress: string;
+  station: "kitchen" | "bar" | "dessert";
+  status: "online" | "offline";
+}

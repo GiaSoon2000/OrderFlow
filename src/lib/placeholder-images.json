@@ -1,3 +1,76 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "item-burger",
+      "description": "A delicious beef burger with fresh toppings.",
+      "imageUrl": "https://picsum.photos/seed/burger/600/400",
+      "imageHint": "beef burger"
+    },
+    {
+      "id": "item-pizza",
+      "description": "A classic pepperoni pizza with a crispy crust.",
+      "imageUrl": "https://picsum.photos/seed/pizza/600/400",
+      "imageHint": "pepperoni pizza"
+    },
+    {
+      "id": "item-salad",
+      "description": "A fresh Caesar salad with grilled chicken.",
+      "imageUrl": "https://picsum.photos/seed/salad/600/400",
+      "imageHint": "chicken salad"
+    },
+    {
+      "id": "item-sushi",
+      "description": "A variety of fresh sushi rolls.",
+      "imageUrl": "https://picsum.photos/seed/sushi/600/400",
+      "imageHint": "sushi rolls"
+    },
+    {
+      "id": "item-pasta",
+      "description": "Spaghetti bolognese with a rich meat sauce.",
+      "imageUrl": "https://picsum.photos/seed/pasta/600/400",
+      "imageHint": "spaghetti bolognese"
+    },
+    {
+      "id": "item-tacos",
+      "description": "Authentic street-style tacos.",
+      "imageUrl": "https://picsum.photos/seed/tacos/600/400",
+      "imageHint": "street tacos"
+    },
+    {
+      "id": "item-steak",
+      "description": "A perfectly cooked ribeye steak.",
+      "imageUrl": "https://picsum.photos/seed/steak/600/400",
+      "imageHint": "ribeye steak"
+    },
+    {
+      "id": "item-cocktail",
+      "description": "A refreshing mojito cocktail.",
+      "imageUrl": "https://picsum.photos/seed/cocktail/600/400",
+      "imageHint": "mojito cocktail"
+    },
+    {
+      "id": "item-coffee",
+      "description": "A warm cup of latte with art.",
+      "imageUrl": "https://picsum.photos/seed/coffee/600/400",
+      "imageHint": "latte art"
+    },
+    {
+      "id": "item-dessert",
+      "description": "A slice of rich chocolate cake.",
+      "imageUrl": "https://picsum.photos/seed/dessert/600/400",
+      "imageHint": "chocolate cake"
+    },
+    {
+      "id": "restaurant-logo",
+      "description": "Restaurant logo placeholder",
+      "imageUrl": "https://picsum.photos/seed/logo/100/100",
+      "imageHint": "company logo"
+    },
+    {
+      "id": "hero-image",
+      "description": "A vibrant restaurant interior",
+      "imageUrl": "https://picsum.photos/seed/restaurant/1200/800",
+      "imageHint": "restaurant interior"
+    }
+  ]
 }
