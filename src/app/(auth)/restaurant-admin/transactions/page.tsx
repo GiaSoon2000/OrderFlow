@@ -27,6 +27,7 @@ export default function TransactionHistoryPage() {
   const [filteredOrders, setFilteredOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState<DateRange | undefined>();
+  const [totalRevenue, setTotalRevenue] = useState<number>(0);
 
   useEffect(() => {
     if (user?.restaurantId && !authLoading) {
@@ -52,13 +53,18 @@ export default function TransactionHistoryPage() {
     }
   }, [user, authLoading]);
   
-  const handleGenerateReport = () => {
-    if (!date?.from) { // if only from is set, filter from that day forward, if not set at all, show all
-      setFilteredOrders(allOrders); 
+  useEffect(() => {
+    const revenue = filteredOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+    setTotalRevenue(revenue);
+  }, [filteredOrders]);
+
+  const filterOrdersByDate = (range: DateRange | undefined) => {
+    if (!range?.from) {
+      setFilteredOrders(allOrders);
       return;
     }
-    const fromDate = date.from;
-    const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(date.from.setHours(23, 59, 59, 999)); // include the whole end day
+    const fromDate = range.from;
+    const toDate = range.to ? new Date(range.to.setHours(23, 59, 59, 999)) : new Date(range.from.setHours(23, 59, 59, 999));
     
     const filtered = allOrders.filter(order => {
       const orderDate = order.createdAt;
@@ -68,19 +74,25 @@ export default function TransactionHistoryPage() {
     setFilteredOrders(filtered);
   };
 
+  const handleGenerateReport = () => {
+    filterOrdersByDate(date);
+  };
+
   const handlePresetChange = (value: string) => {
     const now = new Date();
+    let newDateRange: DateRange | undefined;
     if (value === "this-month") {
-      setDate({ from: startOfMonth(now), to: endOfMonth(now) });
+      newDateRange = { from: startOfMonth(now), to: endOfMonth(now) };
     } else if (value === "last-month") {
       const lastMonth = subDays(startOfMonth(now), 1);
-      setDate({ from: startOfMonth(lastMonth), to: endOfMonth(lastMonth) });
+      newDateRange = { from: startOfMonth(lastMonth), to: endOfMonth(lastMonth) };
     } else if (value === "this-year") {
-      setDate({ from: startOfYear(now), to: endOfYear(now) });
+      newDateRange = { from: startOfYear(now), to: endOfYear(now) };
     } else if (value === "all-time") {
-      setDate(undefined);
-      setFilteredOrders(allOrders);
+      newDateRange = undefined;
     }
+    setDate(newDateRange);
+    filterOrdersByDate(newDateRange);
   };
 
   return (
@@ -154,9 +166,22 @@ export default function TransactionHistoryPage() {
           </div>
 
           {loading || authLoading ? (
-            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-96 w-full" />
           ) : (
-            <HistoryTable orders={filteredOrders} />
+            <>
+                <Card className="mb-6">
+                    <CardHeader className="pb-2">
+                        <CardDescription>Total Revenue for Selected Period</CardDescription>
+                        <CardTitle className="text-4xl">${totalRevenue.toFixed(2)}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-xs text-muted-foreground">
+                            From {filteredOrders.length} completed transactions
+                        </div>
+                    </CardContent>
+                </Card>
+                <HistoryTable orders={filteredOrders} />
+            </>
           )}
 
         </CardContent>
