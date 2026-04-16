@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import {
   Table,
   TableBody,
@@ -18,41 +17,13 @@ import {
     DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useAuth } from "@/components/auth/auth-provider";
 import type { Order } from "@/lib/types";
 import { format } from "date-fns";
 import { Eye } from "lucide-react";
 
-export function HistoryTable() {
-  const { user, loading: authLoading } = useAuth();
-  const [completedOrders, setCompletedOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (user?.restaurantId && !authLoading) {
-      const allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-        ...o,
-        createdAt: new Date(o.createdAt),
-      }));
-
-      const restaurantOrders = allOrders.filter(
-        (o) => o.restaurantId === user.restaurantId && o.status === 'completed'
-      );
-      
-      setCompletedOrders(restaurantOrders.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime()));
-      setLoading(false);
-    } else if (!authLoading) {
-        setLoading(false);
-    }
-  }, [user, authLoading]);
-
-  if (loading || authLoading) {
-    return <Skeleton className="h-64 w-full" />;
-  }
-  
-  if (completedOrders.length === 0) {
-    return <p className="text-muted-foreground text-center">No completed transactions found.</p>;
+export function HistoryTable({ orders }: { orders: Order[] }) {
+  if (orders.length === 0) {
+    return <p className="text-muted-foreground text-center py-10">No completed transactions found for the selected period.</p>;
   }
 
   return (
@@ -69,7 +40,7 @@ export function HistoryTable() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {completedOrders.map((order) => (
+          {orders.map((order) => (
             <TableRow key={order.id}>
               <TableCell className="font-medium">#{order.id.slice(-6)}</TableCell>
               <TableCell>{format(order.createdAt, 'Pp')}</TableCell>
