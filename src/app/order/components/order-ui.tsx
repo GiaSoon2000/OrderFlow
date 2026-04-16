@@ -17,7 +17,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { ShoppingCart, Plus, Minus, UtensilsCrossed, CheckCircle } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
-import type { Restaurant, MenuCategory, MenuItem } from '@/lib/types';
+import type { Restaurant, MenuCategory, MenuItem, Order } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 interface OrderUIProps {
@@ -67,7 +67,34 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const handleCheckout = () => {
-    // Mock Stripe checkout and order placement
+    const newOrder: Order = {
+        id: `order-${Date.now()}`,
+        restaurantId: restaurant.id,
+        tableId: tableId,
+        items: cart.map(item => ({
+            name: item.name,
+            quantity: item.quantity,
+            price: item.price,
+            station: item.station,
+        })),
+        totalAmount: totalPrice,
+        status: 'new',
+        paymentStatus: 'paid', // Assume payment is successful
+        createdAt: new Date(),
+    };
+
+    try {
+        // Store in local storage to be picked up by the dashboard
+        const existingOrders = JSON.parse(localStorage.getItem('orders') || '[]');
+        localStorage.setItem('orders', JSON.stringify([newOrder, ...existingOrders]));
+        
+        // Dispatch a storage event to notify other tabs (the dashboard)
+        window.dispatchEvent(new Event('storage'));
+    } catch (e) {
+        console.error("Could not save order to local storage.", e);
+    }
+
+
     setOrderPlaced(true);
   };
   

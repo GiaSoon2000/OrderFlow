@@ -1,14 +1,28 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
 import type { Order, OrderStatus } from "@/lib/types";
-import { orders as initialOrders } from "@/lib/data";
-import { Bot } from "lucide-react";
+import { orders as initialOrders, printers as allPrinters } from "@/lib/data";
+import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
@@ -25,9 +39,34 @@ const statusMap: Record<OrderStatus, { next?: OrderStatus; title: string }> = {
 export function OrderBoard() {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
+  const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const { toast } = useToast();
+  const restaurantId = "resto-1";
 
   useEffect(() => {
-    // Simulate real-time new orders
+    const syncOrders = () => {
+        try {
+            const storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
+                ...o,
+                createdAt: new Date(o.createdAt),
+            }));
+      
+            const currentOrderIds = new Set(orders.map(o => o.id));
+            const newOrdersFromStorage = storedOrders.filter(o => !currentOrderIds.has(o.id) && o.restaurantId === restaurantId);
+
+            if (newOrdersFromStorage.length > 0) {
+                setOrders(prev => [...newOrdersFromStorage, ...prev]);
+            }
+        } catch (e) {
+            console.error("Could not sync orders from local storage.", e);
+        }
+    };
+
+    syncOrders();
+
+    window.addEventListener('storage', syncOrders);
+    
     const interval = setInterval(() => {
         const newOrder: Order = {
             id: `order-${Date.now()}`,
@@ -40,10 +79,38 @@ export function OrderBoard() {
             createdAt: new Date(),
         };
         setOrders(prev => [newOrder, ...prev]);
-    }, 30000); // Add a new order every 30 seconds
+    }, 30000);
 
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+        window.removeEventListener('storage', syncOrders);
+        clearInterval(interval);
+    };
+  }, [orders]);
+
+  const simulateStationPrinting = (order: Order) => {
+    const stationItems = order.items.reduce((acc, item) => {
+        const station = item.station;
+        if (!acc[station]) acc[station] = [];
+        acc[station].push(`${item.quantity}x ${item.name}`);
+        return acc;
+    }, {} as Record<string, string[]>);
+
+    Object.entries(stationItems).forEach(([station, items]) => {
+        const stationPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === station && p.status === 'online');
+        if (stationPrinter) {
+            toast({
+                title: `Printing to ${stationPrinter.name} (${station})`,
+                description: `Order #${order.id.slice(-6)}: ${items.join(', ')}`
+            })
+        } else {
+             toast({
+                variant: 'destructive',
+                title: `No Online Printer for ${station} station!`,
+                description: `Could not print items for order #${order.id.slice(-6)}.`
+            })
+        }
+    });
+  };
 
   const handleUpdateStatus = (orderId: string, newStatus: OrderStatus) => {
     setOrders((prevOrders) =>
@@ -51,16 +118,54 @@ export function OrderBoard() {
         order.id === orderId ? { ...order, status: newStatus } : order
       )
     );
+    if (newStatus === 'accepted') {
+        const order = orders.find(o => o.id === orderId);
+        if (order) simulateStationPrinting(order);
+    }
   };
-  
-  const pendingOrders = orders.filter(order => order.status === 'new' || order.status === 'accepted');
+
+  const handleViewDetails = (order: Order) => {
+    setSelectedOrder(order);
+    setIsDetailViewOpen(true);
+  };
+
+  const handlePrintReceipt = (order: Order) => {
+    const cashierPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === 'cashier' && p.status === 'online');
+    if (cashierPrinter) {
+        toast({
+            title: `Printing Receipt to ${cashierPrinter.name}`,
+            description: (
+                <pre className="mt-2 w-[340px] rounded-md bg-slate-950 p-4">
+                    <code className="text-white text-xs whitespace-pre-wrap">
+                        {`Order: #${order.id.slice(-6)}\nTable: ${order.tableId.replace('-', ' ')}\nTime: ${order.createdAt.toLocaleTimeString()}\n--------------------------------\n`+
+                        order.items.map(i => `${i.quantity}x ${i.name}`.padEnd(20) + `$${(i.quantity * i.price).toFixed(2)}\n`).join('') +
+                        `--------------------------------\nTotal: $${order.totalAmount.toFixed(2)}`}
+                    </code>
+                </pre>
+            )
+        })
+    } else {
+        toast({
+            variant: 'destructive',
+            title: 'No Cashier Printer Online',
+            description: 'Please configure and connect a cashier printer.'
+        })
+    }
+  };
+
+  const pendingOrders = orders.filter(
+    (order) => order.status === "new" || order.status === "accepted"
+  );
 
   return (
     <>
       <div className="mb-4 flex justify-end">
-        <Button onClick={() => setIsBatcherOpen(true)} disabled={pendingOrders.length === 0}>
-            <Bot className="mr-2 h-4 w-4" />
-            AI Batch Orders ({pendingOrders.length})
+        <Button
+          onClick={() => setIsBatcherOpen(true)}
+          disabled={pendingOrders.length === 0}
+        >
+          <Bot className="mr-2 h-4 w-4" />
+          AI Batch Orders ({pendingOrders.length})
         </Button>
       </div>
       <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
@@ -68,44 +173,89 @@ export function OrderBoard() {
           <div key={status} className="flex flex-col gap-4">
             <h2 className="font-bold text-xl">{statusMap[status].title}</h2>
             <div className="space-y-4">
-                {orders
-                    .filter((order) => order.status === status)
-                    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-                    .map((order) => (
-                    <Card key={order.id}>
-                        <CardHeader>
-                        <CardTitle className="flex justify-between items-center">
-                            <span>{order.tableId.replace('-', ' ')}</span>
-                            <Badge variant="outline">{formatDistanceToNow(order.createdAt, { addSuffix: true })}</Badge>
-                        </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-2">
-                        {order.items.map((item, index) => (
-                            <div key={index} className="flex justify-between">
-                            <span>{item.quantity}x {item.name}</span>
-                            </div>
-                        ))}
-                        <Separator />
-                        <div className="flex justify-between font-bold">
-                            <span>Total</span>
-                            <span>${order.totalAmount.toFixed(2)}</span>
+              {orders
+                .filter((order) => order.status === status)
+                .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+                .map((order) => (
+                  <Card key={order.id}>
+                    <CardHeader>
+                      <CardTitle className="flex justify-between items-center">
+                        <span>{order.tableId.replace("-", " ")}</span>
+                        <Badge variant="outline">
+                          {formatDistanceToNow(order.createdAt, {
+                            addSuffix: true,
+                          })}
+                        </Badge>
+                      </CardTitle>
+                      <CardDescription>
+                        Order #{order.id.slice(-6)}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                       <div className="text-sm text-muted-foreground">
+                            {order.items.reduce((acc, item) => acc + item.quantity, 0)} items for ${order.totalAmount.toFixed(2)}
                         </div>
-                        {statusMap[status].next && (
-                            <Button
-                            className="w-full mt-2"
-                            onClick={() => handleUpdateStatus(order.id, statusMap[status].next!)}
-                            >
-                            Mark as {statusMap[statusMap[status].next!].title}
-                            </Button>
-                        )}
-                        </CardContent>
-                    </Card>
-                    ))}
+                      <Separator />
+                      <div className="flex gap-2 pt-1">
+                        <Button size="sm" variant="outline" className="w-full" onClick={() => handleViewDetails(order)}>
+                            <Eye className="mr-2 h-4 w-4" /> Details
+                        </Button>
+                        <Button size="sm" variant="outline" className="w-full" onClick={() => handlePrintReceipt(order)}>
+                            <PrinterIcon className="mr-2 h-4 w-4" /> Receipt
+                        </Button>
+                      </div>
+                      {statusMap[status].next && (
+                        <Button
+                          className="w-full mt-2"
+                          onClick={() => handleUpdateStatus(order.id, statusMap[status].next!)}
+                        >
+                          Mark as {statusMap[statusMap[status].next!].title}
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
             </div>
           </div>
         ))}
       </div>
-      <AiBatcher open={isBatcherOpen} onOpenChange={setIsBatcherOpen} pendingOrders={pendingOrders} />
+      <AiBatcher
+        open={isBatcherOpen}
+        onOpenChange={setIsBatcherOpen}
+        pendingOrders={pendingOrders}
+      />
+      <Dialog open={isDetailViewOpen} onOpenChange={setIsDetailViewOpen}>
+        <DialogContent>
+            <DialogHeader>
+                <DialogTitle>Order Details</DialogTitle>
+                <DialogDescription>
+                    Order #{selectedOrder?.id.slice(-6)} for {selectedOrder?.tableId.replace('-', ' ')}
+                </DialogDescription>
+            </DialogHeader>
+            {selectedOrder && (
+                <div className="space-y-4">
+                    <div className="text-sm text-muted-foreground">
+                        Placed {formatDistanceToNow(selectedOrder.createdAt, { addSuffix: true })}
+                    </div>
+                    <div className="space-y-2">
+                        <h4 className="font-semibold">Items</h4>
+                        <ul className="list-disc pl-5 space-y-1 text-sm">
+                            {selectedOrder.items.map((item, index) => (
+                                <li key={index}>
+                                    <span className="font-bold">{item.quantity}x</span> {item.name} ({item.station}) - ${(item.price * item.quantity).toFixed(2)}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between font-bold text-lg">
+                        <span>Total</span>
+                        <span>${selectedOrder.totalAmount.toFixed(2)}</span>
+                    </div>
+                </div>
+            )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

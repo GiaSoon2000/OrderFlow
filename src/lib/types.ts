@@ -83,6 +83,6 @@ export interface Printer {
   restaurantId: string;
   name: string;
   ipAddress: string;
-  station: "kitchen" | "bar" | "dessert";
+  station: "kitchen" | "bar" | "dessert" | "cashier";
   status: "online" | "offline";
 }

@@ -85,4 +85,5 @@ export const printers: Printer[] = [
     { id: 'printer-1', restaurantId: 'resto-1', name: 'Kitchen Printer', ipAddress: '192.168.1.100', station: 'kitchen', status: 'online' },
     { id: 'printer-2', restaurantId: 'resto-1', name: 'Bar Printer', ipAddress: '192.168.1.101', station: 'bar', status: 'online' },
     { id: 'printer-3', restaurantId: 'resto-1', name: 'Dessert Station', ipAddress: '192.168.1.102', station: 'dessert', status: 'offline' },
+    { id: 'printer-4', restaurantId: 'resto-1', name: 'Cashier Receipt Printer', ipAddress: '192.168.1.103', station: 'cashier', status: 'online' },
 ];
