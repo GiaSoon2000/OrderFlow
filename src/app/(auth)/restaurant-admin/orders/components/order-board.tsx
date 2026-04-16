@@ -25,6 +25,7 @@ import { orders as initialOrders, printers as allPrinters } from "@/lib/data";
 import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useAuth } from "@/components/auth/auth-provider";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
 
@@ -38,14 +39,16 @@ const statusMap: Record<OrderStatus, { next?: OrderStatus; title: string }> = {
 };
 
 export function OrderBoard() {
+  const { user } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const { toast } = useToast();
-  const restaurantId = "resto-1";
+  const restaurantId = user?.restaurantId;
 
   const loadOrders = () => {
+    if (!restaurantId) return;
     try {
         let storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
             ...o,
@@ -68,41 +71,45 @@ export function OrderBoard() {
   };
 
   useEffect(() => {
-    loadOrders();
-    window.addEventListener('storage', loadOrders);
-    
-    const interval = setInterval(() => {
-        // This is just for demo to simulate new orders coming in.
-        // In a real-world scenario, you would use WebSockets.
-        const allLocalStorageOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-        if (!allLocalStorageOrders.find((o: Order) => o.tableId === 'table-simulation' && o.status === 'new')) {
-            const newOrder: Order = {
-                id: `order-${Date.now()}`,
-                restaurantId: 'resto-1',
-                tableId: 'table-simulation',
-                items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }],
-                totalAmount: 12.99,
-                status: 'new',
-                paymentStatus: 'paid',
-                createdAt: new Date(),
-                pax: 1,
-                orderType: 'dine-in',
-            };
+    if (restaurantId) {
+      loadOrders();
+      window.addEventListener('storage', loadOrders);
+      
+      const interval = setInterval(() => {
+          if (!restaurantId) return;
+          // This is just for demo to simulate new orders coming in.
+          // In a real-world scenario, you would use WebSockets.
+          const allLocalStorageOrders = JSON.parse(localStorage.getItem('orders') || '[]');
+          if (!allLocalStorageOrders.find((o: Order) => o.tableId === 'table-simulation' && o.status === 'new' && o.restaurantId === restaurantId)) {
+              const newOrder: Order = {
+                  id: `order-${Date.now()}`,
+                  restaurantId: restaurantId,
+                  tableId: 'table-simulation',
+                  items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }],
+                  totalAmount: 12.99,
+                  status: 'new',
+                  paymentStatus: 'paid',
+                  createdAt: new Date(),
+                  pax: 1,
+                  orderType: 'dine-in',
+              };
 
-            const currentOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-            localStorage.setItem('orders', JSON.stringify([newOrder, ...currentOrders]));
-            window.dispatchEvent(new Event('storage'));
-        }
-    }, 30000);
+              const currentOrders = JSON.parse(localStorage.getItem('orders') || '[]');
+              localStorage.setItem('orders', JSON.stringify([newOrder, ...currentOrders]));
+              window.dispatchEvent(new Event('storage'));
+          }
+      }, 30000);
 
-    return () => {
-        window.removeEventListener('storage', loadOrders);
-        clearInterval(interval);
-    };
+      return () => {
+          window.removeEventListener('storage', loadOrders);
+          clearInterval(interval);
+      };
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run only on mount
+  }, [restaurantId]);
 
   const simulateStationPrinting = (order: Order) => {
+    if (!restaurantId) return;
     const stationItems = order.items.reduce((acc, item) => {
         const station = item.station;
         if (!acc[station]) acc[station] = [];
@@ -159,6 +166,7 @@ export function OrderBoard() {
   };
 
   const handlePrintReceipt = (order: Order) => {
+    if (!restaurantId) return;
     const cashierPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === 'cashier' && p.status === 'online');
     if (cashierPrinter) {
         const receiptContent = `Order: #${order.id.slice(-6)}
@@ -188,6 +196,10 @@ Total: $${order.totalAmount.toFixed(2)}`;
         })
     }
   };
+
+  if (!restaurantId) {
+      return <p>Loading orders...</p>
+  }
 
   const pendingOrders = orders.filter(
     (order) => order.status === "new" || order.status === "accepted"

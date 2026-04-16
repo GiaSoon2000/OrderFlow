@@ -10,22 +10,27 @@ import { Copy } from 'lucide-react';
 import { qrTables as allTables } from '@/lib/data';
 import type { QRTable } from '@/lib/types';
 import { useEffect, useState } from 'react';
-
-const restaurantId = 'resto-1';
+import { useAuth } from '@/components/auth/auth-provider';
 
 export function QrList() {
+    const { user } = useAuth();
     const { toast } = useToast();
     const [origin, setOrigin] = useState('');
+    const restaurantId = user?.restaurantId;
 
     useEffect(() => {
         // This ensures window is defined, preventing SSR issues.
         setOrigin(window.location.origin);
     }, []);
 
+    if (!restaurantId) {
+        return <p>Loading restaurant data...</p>;
+    }
+
     const tables = allTables.filter(t => t.restaurantId === restaurantId);
 
     const getQrUrl = (table: QRTable) => {
-        if (!origin) return '';
+        if (!origin || !restaurantId) return '';
         const orderUrl = new URL('/order', origin);
         orderUrl.searchParams.set('restaurantId', restaurantId);
         orderUrl.searchParams.set('tableId', table.id);

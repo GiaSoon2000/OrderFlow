@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import {
   Accordion,
@@ -28,19 +28,30 @@ import { PlusCircle, Edit, Sparkles, Loader2 } from 'lucide-react';
 import { menuCategories as initialCategories, menuItems as initialItems, menus } from '@/lib/data';
 import type { MenuCategory, MenuItem } from '@/lib/types';
 import { generateMenuItemDescription } from '@/ai/flows/menu-item-description-generator';
-
-const restaurantId = 'resto-1';
-const menuId = menus.find(m => m.restaurantId === restaurantId)?.id || '';
+import { useAuth } from '@/components/auth/auth-provider';
 
 export function MenuEditor() {
-    const [categories, setCategories] = useState<MenuCategory[]>(initialCategories.filter(c => c.menuId === menuId));
-    const [items, setItems] = useState<MenuItem[]>(initialItems);
+    const { user } = useAuth();
+    const [categories, setCategories] = useState<MenuCategory[]>([]);
+    const [items, setItems] = useState<MenuItem[]>([]);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [currentItem, setCurrentItem] = useState<MenuItem | null>(null);
     const [isGenerating, setIsGenerating] = useState(false);
     const [itemNameForGen, setItemNameForGen] = useState('');
     const [itemDescForGen, setItemDescForGen] = useState('');
     const { toast } = useToast();
+
+    useEffect(() => {
+        if (user?.restaurantId) {
+            const menu = menus.find(m => m.restaurantId === user.restaurantId);
+            const menuId = menu?.id || '';
+            const restaurantCategories = initialCategories.filter(c => c.menuId === menuId);
+            setCategories(restaurantCategories);
+            
+            const categoryIds = restaurantCategories.map(c => c.id);
+            setItems(initialItems.filter(i => categoryIds.includes(i.categoryId)));
+        }
+    }, [user]);
 
     const handleEdit = (item: MenuItem) => {
         setCurrentItem(item);
@@ -108,6 +119,7 @@ export function MenuEditor() {
         }
     };
 
+  if (!user) return <p>Loading menu...</p>;
 
   return (
     <>

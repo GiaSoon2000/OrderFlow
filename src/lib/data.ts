@@ -88,6 +88,14 @@ export const qrTables: QRTable[] = [
     // Restaurant 2
     { id: 'table-p1', restaurantId: 'resto-2', tableName: 'Table 1', qrUrl: '', status: 'active' },
     { id: 'table-p2', restaurantId: 'resto-2', tableName: 'Table 2', qrUrl: '', status: 'active' },
+    { id: 'table-p3', restaurantId: 'resto-2', tableName: 'Table 3', qrUrl: '', status: 'active' },
+    { id: 'table-p4', restaurantId: 'resto-2', tableName: 'Table 4', qrUrl: '', status: 'active' },
+    { id: 'table-p5', restaurantId: 'resto-2', tableName: 'Table 5', qrUrl: '', status: 'active' },
+    { id: 'table-p6', restaurantId: 'resto-2', tableName: 'Table 6', qrUrl: '', status: 'active' },
+    { id: 'table-p7', restaurantId: 'resto-2', tableName: 'Table 7', qrUrl: '', status: 'active' },
+    { id: 'table-p8', restaurantId: 'resto-2', tableName: 'Table 8', qrUrl: '', status: 'active' },
+    { id: 'table-p9', restaurantId: 'resto-2', tableName: 'Table 9', qrUrl: '', status: 'active' },
+    { id: 'table-p10', restaurantId: 'resto-2', tableName: 'Table 10', qrUrl: '', status: 'active' },
   ];
   
 export const orders: Order[] = [

@@ -50,15 +50,22 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Printer } from "@/lib/types";
 import { printers as initialPrinters } from "@/lib/data";
-
-const restaurantId = 'resto-1';
+import { useAuth } from "@/components/auth/auth-provider";
 
 export function PrinterList() {
-  const [printers, setPrinters] = React.useState<Printer[]>(initialPrinters.filter(p => p.restaurantId === restaurantId));
+  const { user } = useAuth();
+  const [printers, setPrinters] = React.useState<Printer[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [currentPrinter, setCurrentPrinter] = React.useState<Printer | null>(null);
   const { toast } = useToast();
+  const restaurantId = user?.restaurantId;
+
+  React.useEffect(() => {
+    if (restaurantId) {
+        setPrinters(initialPrinters.filter(p => p.restaurantId === restaurantId));
+    }
+  }, [restaurantId]);
 
   const handleEdit = (printer: Printer) => {
     setCurrentPrinter(printer);
@@ -77,6 +84,8 @@ export function PrinterList() {
 
   const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!restaurantId) return;
+
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const ipAddress = formData.get("ipAddress") as string;
@@ -110,6 +119,10 @@ export function PrinterList() {
     setIsAlertOpen(false);
     setCurrentPrinter(null);
   };
+
+  if (!restaurantId) {
+    return <p>Loading printer configurations...</p>
+  }
 
   return (
     <>
