@@ -60,11 +60,18 @@ export const menuItems: MenuItem[] = [
 ];
 
 export const qrTables: QRTable[] = [
-  { id: 'table-1', restaurantId: 'resto-1', tableName: 'Table 1', qrUrl: '/qr-code-placeholder.png', status: 'active' },
-  { id: 'table-2', restaurantId: 'resto-1', tableName: 'Table 2', qrUrl: '/qr-code-placeholder.png', status: 'active' },
-  { id: 'table-3', restaurantId: 'resto-1', tableName: 'Patio 1', qrUrl: '/qr-code-placeholder.png', status: 'inactive' },
-];
-
+    { id: 'table-1', restaurantId: 'resto-1', tableName: 'Table 1', qrUrl: '', status: 'active' },
+    { id: 'table-2', restaurantId: 'resto-1', tableName: 'Table 2', qrUrl: '', status: 'active' },
+    { id: 'table-3', restaurantId: 'resto-1', tableName: 'Table 3', qrUrl: '', status: 'active' },
+    { id: 'table-4', restaurantId: 'resto-1', tableName: 'Table 4', qrUrl: '', status: 'active' },
+    { id: 'table-5', restaurantId: 'resto-1', tableName: 'Table 5', qrUrl: '', status: 'active' },
+    { id: 'table-6', restaurantId: 'resto-1', tableName: 'Patio 1', qrUrl: '', status: 'active' },
+    { id: 'table-7', restaurantId: 'resto-1', tableName: 'Patio 2', qrUrl: '', status: 'inactive' },
+    { id: 'table-8', restaurantId: 'resto-1', tableName: 'Bar Seat 1', qrUrl: '', status: 'active' },
+    { id: 'table-9', restaurantId: 'resto-1', tableName: 'Bar Seat 2', qrUrl: '', status: 'active' },
+    { id: 'table-10', restaurantId: 'resto-1', tableName: 'VIP Booth', qrUrl: '', status: 'active' },
+  ];
+  
 export const orders: Order[] = [
   { id: 'order-1', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Classic Burger', quantity: 2, price: 12.99, station: 'kitchen' }, { name: 'French Fries', quantity: 1, price: 4.99, station: 'kitchen' }], totalAmount: 30.97, status: 'new', paymentStatus: 'paid', createdAt: new Date(Date.now() - 2 * 60 * 1000) },
   { id: 'order-2', restaurantId: 'resto-1', tableId: 'table-2', items: [{ name: 'Cheese Burger', quantity: 1, price: 13.99, station: 'kitchen' }], totalAmount: 13.99, status: 'accepted', paymentStatus: 'paid', createdAt: new Date(Date.now() - 5 * 60 * 1000) },
