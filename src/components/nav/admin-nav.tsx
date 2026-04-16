@@ -11,6 +11,7 @@ import {
   Printer,
   ClipboardList,
   History,
+  Archive,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -39,6 +40,7 @@ const restaurantAdminLinks: NavLink[] = [
   { href: "/restaurant-admin/orders", label: "Live Orders", icon: ClipboardList },
   { href: "/restaurant-admin/transactions", label: "Transaction History", icon: History },
   { href: "/restaurant-admin/menu", label: "Menu", icon: UtensilsCrossed },
+  { href: "/restaurant-admin/inventory", label: "Inventory", icon: Archive },
   { href: "/restaurant-admin/qr", label: "QR Codes", icon: QrCode },
   { href: "/restaurant-admin/printers", label: "Printers", icon: Printer },
 ];

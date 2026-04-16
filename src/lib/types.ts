@@ -89,3 +89,13 @@ export interface Printer {
   station: "kitchen" | "bar" | "dessert" | "cashier";
   status: "online" | "offline";
 }
+
+export interface InventoryItem {
+  id: string;
+  restaurantId: string;
+  name: string;
+  stock: number;
+  unit: 'kg' | 'liters' | 'units';
+  reorderLevel: number;
+  supplier: string;
+}

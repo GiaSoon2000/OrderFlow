@@ -1,0 +1,296 @@
+"use client";
+
+import * as React from "react";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+  } from "@/components/ui/select"
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { MoreHorizontal, PlusCircle, Pencil, Trash2, PackagePlus } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth/auth-provider";
+import type { InventoryItem } from "@/lib/types";
+import { inventoryItems as initialInventory } from "@/lib/data";
+
+type Unit = 'kg' | 'liters' | 'units';
+
+export function InventoryList() {
+  const { user } = useAuth();
+  const [inventory, setInventory] = React.useState<InventoryItem[]>([]);
+  const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [isStockOpen, setIsStockOpen] = React.useState(false);
+  const [currentItem, setCurrentItem] = React.useState<InventoryItem | null>(null);
+  const { toast } = useToast();
+
+  React.useEffect(() => {
+    if (user?.restaurantId) {
+        try {
+            const storedInventory: InventoryItem[] = JSON.parse(localStorage.getItem(`inventory_${user.restaurantId}`) || '[]');
+            if (storedInventory.length > 0) {
+                setInventory(storedInventory);
+            } else {
+                const restaurantInventory = initialInventory.filter(i => i.restaurantId === user.restaurantId);
+                setInventory(restaurantInventory);
+                localStorage.setItem(`inventory_${user.restaurantId}`, JSON.stringify(restaurantInventory));
+            }
+        } catch (e) {
+            console.error("Failed to load inventory from local storage", e);
+            const restaurantInventory = initialInventory.filter(i => i.restaurantId === user.restaurantId);
+            setInventory(restaurantInventory);
+        }
+    }
+  }, [user]);
+
+  const updateLocalStorage = (data: InventoryItem[]) => {
+    if (user?.restaurantId) {
+        localStorage.setItem(`inventory_${user.restaurantId}`, JSON.stringify(data));
+    }
+  };
+
+  const handleEdit = (item: InventoryItem) => {
+    setCurrentItem(item);
+    setIsFormOpen(true);
+  };
+
+  const handleCreate = () => {
+    setCurrentItem(null);
+    setIsFormOpen(true);
+  };
+  
+  const handleAddStock = (item: InventoryItem) => {
+    setCurrentItem(item);
+    setIsStockOpen(true);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const name = formData.get("name") as string;
+    const stock = parseInt(formData.get("stock") as string, 10);
+    const unit = formData.get("unit") as Unit;
+    const reorderLevel = parseInt(formData.get("reorderLevel") as string, 10);
+    const supplier = formData.get("supplier") as string;
+
+    let updatedInventory;
+
+    if (currentItem) { // Editing
+      updatedInventory = inventory.map(i => i.id === currentItem.id ? { ...i, name, stock, unit, reorderLevel, supplier } : i);
+      toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
+    } else { // Creating
+      if (!user?.restaurantId) return;
+      const newItem: InventoryItem = { 
+        id: `inv-${Date.now()}`,
+        restaurantId: user.restaurantId,
+        name, stock, unit, reorderLevel, supplier
+       };
+      updatedInventory = [...inventory, newItem];
+      toast({ title: "Item Created", description: `Successfully created ${name}.` });
+    }
+    setInventory(updatedInventory);
+    updateLocalStorage(updatedInventory);
+    setIsFormOpen(false);
+    setCurrentItem(null);
+  };
+
+  const handleStockSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!currentItem) return;
+
+    const formData = new FormData(e.currentTarget);
+    const additionalStock = parseInt(formData.get("additionalStock") as string, 10);
+    
+    const wasAboveReorder = currentItem.stock > currentItem.reorderLevel;
+    const newStock = currentItem.stock + additionalStock;
+    const isNowBelowReorder = newStock <= currentItem.reorderLevel;
+
+    const updatedInventory = inventory.map(i => i.id === currentItem.id ? { ...i, stock: newStock } : i);
+    setInventory(updatedInventory);
+    updateLocalStorage(updatedInventory);
+    
+    toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added to ${currentItem.name}.` });
+    
+    if (wasAboveReorder && isNowBelowReorder) {
+        toast({
+            title: "Automatic Reorder Triggered!",
+            description: `Stock for ${currentItem.name} is low. A purchase order has been created.`,
+            variant: "default"
+        });
+    }
+
+    setIsStockOpen(false);
+    setCurrentItem(null);
+  }
+
+  const handleDelete = (item: InventoryItem) => {
+    const updatedInventory = inventory.filter(i => i.id !== item.id);
+    setInventory(updatedInventory);
+    updateLocalStorage(updatedInventory);
+    toast({ title: "Item Deleted", description: `${item.name} has been removed from inventory.` });
+  };
+
+  const getStatus = (item: InventoryItem) => {
+    if (item.stock <= 0) return { text: "Out of Stock", variant: "destructive" as const };
+    if (item.stock <= item.reorderLevel) return { text: "Low Stock", variant: "secondary" as const };
+    return { text: "In Stock", variant: "default" as const };
+  }
+
+  return (
+    <>
+      <div className="flex justify-end mb-4">
+        <Button onClick={handleCreate}>
+          <PlusCircle className="mr-2 h-4 w-4" /> Add New Item
+        </Button>
+      </div>
+      <div className="rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Item Name</TableHead>
+              <TableHead>Current Stock</TableHead>
+              <TableHead>Reorder Level</TableHead>
+              <TableHead>Supplier</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {inventory.map((item) => {
+                const status = getStatus(item);
+                return (
+                    <TableRow key={item.id}>
+                        <TableCell className="font-medium">{item.name}</TableCell>
+                        <TableCell>{item.stock} {item.unit}</TableCell>
+                        <TableCell>{item.reorderLevel} {item.unit}</TableCell>
+                        <TableCell>{item.supplier}</TableCell>
+                        <TableCell>
+                        <Badge variant={status.variant}>
+                            {status.text}
+                        </Badge>
+                        </TableCell>
+                        <TableCell>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                            <Button aria-haspopup="true" size="icon" variant="ghost">
+                                <MoreHorizontal className="h-4 w-4" />
+                                <span className="sr-only">Toggle menu</span>
+                            </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                            <DropdownMenuItem onClick={() => handleAddStock(item)}><PackagePlus className="mr-2 h-4 w-4"/>Add Stock</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleEdit(item)}><Pencil className="mr-2 h-4 w-4"/>Edit Item</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleDelete(item)} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        </TableCell>
+                    </TableRow>
+                )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{currentItem ? "Edit Inventory Item" : "Create Inventory Item"}</DialogTitle>
+            <DialogDescription>
+              {currentItem ? "Update the item details." : "Add a new item to your inventory."}
+            </DialogDescription>
+          </DialogHeader>
+          <form id="inventory-item-form" onSubmit={handleFormSubmit}>
+            <div className="grid gap-4 py-4">
+                <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="name" className="text-right">Name</Label>
+                    <Input id="name" name="name" defaultValue={currentItem?.name} className="col-span-3" required />
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="stock" className="text-right">Stock</Label>
+                    <Input id="stock" name="stock" type="number" defaultValue={currentItem?.stock} className="col-span-3" required />
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="unit" className="text-right">Unit</Label>
+                    <Select name="unit" defaultValue={currentItem?.unit}>
+                        <SelectTrigger className="col-span-3">
+                            <SelectValue placeholder="Select a unit" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="units">Units</SelectItem>
+                            <SelectItem value="kg">Kilograms (kg)</SelectItem>
+                            <SelectItem value="liters">Liters (L)</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="reorderLevel" className="text-right">Reorder At</Label>
+                    <Input id="reorderLevel" name="reorderLevel" type="number" defaultValue={currentItem?.reorderLevel} className="col-span-3" required />
+                </div>
+                <div className="grid grid-cols-4 items-center gap-4">
+                    <Label htmlFor="supplier" className="text-right">Supplier</Label>
+                    <Input id="supplier" name="supplier" defaultValue={currentItem?.supplier} className="col-span-3" />
+                </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      
+      <Dialog open={isStockOpen} onOpenChange={setIsStockOpen}>
+        <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+                <DialogTitle>Add Stock for {currentItem?.name}</DialogTitle>
+                <DialogDescription>
+                    Enter the amount of stock you are adding. Current stock is {currentItem?.stock} {currentItem?.unit}.
+                </DialogDescription>
+            </DialogHeader>
+            <form id="add-stock-form" onSubmit={handleStockSubmit}>
+                <div className="grid gap-4 py-4">
+                    <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="additionalStock" className="text-right">Add</Label>
+                        <Input id="additionalStock" name="additionalStock" type="number" placeholder="0" className="col-span-3" required />
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setIsStockOpen(false)}>Cancel</Button>
+                    <Button type="submit">Add Stock</Button>
+                </DialogFooter>
+            </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

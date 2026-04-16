@@ -1,4 +1,4 @@
-import type { User, Country, Restaurant, Menu, MenuCategory, MenuItem, QRTable, Order, Printer } from './types';
+import type { User, Country, Restaurant, Menu, MenuCategory, MenuItem, QRTable, Order, Printer, InventoryItem } from './types';
 import { PlaceHolderImages } from './placeholder-images';
 
 const getImage = (id: string) => PlaceHolderImages.find(img => img.id === id) || PlaceHolderImages[0];
@@ -114,4 +114,21 @@ export const printers: Printer[] = [
     { id: 'printer-p1', restaurantId: 'resto-2', name: 'Pizza Kitchen', ipAddress: '192.168.2.100', station: 'kitchen', status: 'online' },
     { id: 'printer-p2', restaurantId: 'resto-2', name: 'Pizza Bar', ipAddress: '192.168.2.101', station: 'bar', status: 'online' },
     { id: 'printer-p3', restaurantId: 'resto-2', name: 'Pizza Cashier', ipAddress: '192.168.2.103', station: 'cashier', status: 'online' },
+];
+
+export const inventoryItems: InventoryItem[] = [
+  // Burger Palace (resto-1)
+  { id: 'inv-1', restaurantId: 'resto-1', name: 'Beef Patties', stock: 100, unit: 'units', reorderLevel: 50, supplier: 'Meat Kings' },
+  { id: 'inv-2', restaurantId: 'resto-1', name: 'Burger Buns', stock: 200, unit: 'units', reorderLevel: 100, supplier: 'Bakery Co.' },
+  { id: 'inv-3', restaurantId: 'resto-1', name: 'American Cheese Slices', stock: 500, unit: 'units', reorderLevel: 200, supplier: 'Dairy Farm' },
+  { id: 'inv-4', restaurantId: 'resto-1', name: 'Potatoes', stock: 50, unit: 'kg', reorderLevel: 25, supplier: 'Farm Fresh' },
+  { id: 'inv-5', restaurantId: 'resto-1', name: 'Cola Syrup', stock: 10, unit: 'liters', reorderLevel: 5, supplier: 'Soda Inc.' },
+  { id: 'inv-6', restaurantId: 'resto-1', name: 'Lettuce', stock: 20, unit: 'units', reorderLevel: 10, supplier: 'Farm Fresh' },
+  { id: 'inv-7', restaurantId: 'resto-1', name: 'Tomatoes', stock: 15, unit: 'kg', reorderLevel: 10, supplier: 'Farm Fresh' },
+  
+  // Pizza Heaven (resto-2)
+  { id: 'inv-p1', restaurantId: 'resto-2', name: 'Pizza Dough', stock: 150, unit: 'units', reorderLevel: 75, supplier: 'Dough Boys' },
+  { id: 'inv-p2', restaurantId: 'resto-2', name: 'Mozzarella Cheese', stock: 40, unit: 'kg', reorderLevel: 20, supplier: 'Dairy Farm' },
+  { id: 'inv-p3', restaurantId: 'resto-2', name: 'Pepperoni', stock: 15, unit: 'kg', reorderLevel: 5, supplier: 'Meat Kings' },
+  { id: 'inv-p4', restaurantId: 'resto-2', name: 'Tomato Sauce', stock: 30, unit: 'liters', reorderLevel: 15, supplier: 'Sauce Masters' },
 ];
