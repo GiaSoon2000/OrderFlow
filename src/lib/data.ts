@@ -73,12 +73,12 @@ export const qrTables: QRTable[] = [
   ];
   
 export const orders: Order[] = [
-  { id: 'order-1', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Classic Burger', quantity: 2, price: 12.99, station: 'kitchen' }, { name: 'French Fries', quantity: 1, price: 4.99, station: 'kitchen' }], totalAmount: 30.97, status: 'new', paymentStatus: 'paid', createdAt: new Date(Date.now() - 2 * 60 * 1000) },
-  { id: 'order-2', restaurantId: 'resto-1', tableId: 'table-2', items: [{ name: 'Cheese Burger', quantity: 1, price: 13.99, station: 'kitchen' }], totalAmount: 13.99, status: 'accepted', paymentStatus: 'paid', createdAt: new Date(Date.now() - 5 * 60 * 1000) },
-  { id: 'order-3', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Cola', quantity: 4, price: 2.50, station: 'bar' }], totalAmount: 10.00, status: 'preparing', paymentStatus: 'paid', createdAt: new Date(Date.now() - 8 * 60 * 1000) },
-  { id: 'order-4', restaurantId: 'resto-1', tableId: 'table-2', items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }], totalAmount: 12.99, status: 'ready', paymentStatus: 'paid', createdAt: new Date(Date.now() - 12 * 60 * 1000) },
-  { id: 'order-5', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Cheese Burger', quantity: 2, price: 13.99, station: 'kitchen' }, { name: 'Cola', quantity: 2, price: 2.50, station: 'bar' }], totalAmount: 32.98, status: 'completed', paymentStatus: 'paid', createdAt: new Date(Date.now() - 20 * 60 * 1000) },
-  { id: 'order-6', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'French Fries', quantity: 1, price: 4.99, station: 'kitchen' }], totalAmount: 4.99, status: 'cancelled', paymentStatus: 'pending', createdAt: new Date(Date.now() - 30 * 60 * 1000) },
+  { id: 'order-1', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Classic Burger', quantity: 2, price: 12.99, station: 'kitchen' }, { name: 'French Fries', quantity: 1, price: 4.99, station: 'kitchen' }], totalAmount: 30.97, status: 'new', paymentStatus: 'paid', createdAt: new Date(Date.now() - 2 * 60 * 1000), pax: 2, orderType: 'dine-in' },
+  { id: 'order-2', restaurantId: 'resto-1', tableId: 'table-2', items: [{ name: 'Cheese Burger', quantity: 1, price: 13.99, station: 'kitchen' }], totalAmount: 13.99, status: 'accepted', paymentStatus: 'paid', createdAt: new Date(Date.now() - 5 * 60 * 1000), pax: 1, orderType: 'dine-in' },
+  { id: 'order-3', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Cola', quantity: 4, price: 2.50, station: 'bar' }], totalAmount: 10.00, status: 'preparing', paymentStatus: 'paid', createdAt: new Date(Date.now() - 8 * 60 * 1000), pax: 4, orderType: 'dine-in' },
+  { id: 'order-4', restaurantId: 'resto-1', tableId: 'table-2', items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }], totalAmount: 12.99, status: 'ready', paymentStatus: 'paid', createdAt: new Date(Date.now() - 12 * 60 * 1000), pax: 1, orderType: 'take-away' },
+  { id: 'order-5', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'Cheese Burger', quantity: 2, price: 13.99, station: 'kitchen' }, { name: 'Cola', quantity: 2, price: 2.50, station: 'bar' }], totalAmount: 32.98, status: 'completed', paymentStatus: 'paid', createdAt: new Date(Date.now() - 20 * 60 * 1000), pax: 2, orderType: 'dine-in' },
+  { id: 'order-6', restaurantId: 'resto-1', tableId: 'table-1', items: [{ name: 'French Fries', quantity: 1, price: 4.99, station: 'kitchen' }], totalAmount: 4.99, status: 'cancelled', paymentStatus: 'pending', createdAt: new Date(Date.now() - 30 * 60 * 1000), pax: 1, orderType: 'dine-in' },
 ];
 
 export const printers: Printer[] = [

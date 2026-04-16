@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Sheet,
   SheetContent,
@@ -15,10 +15,14 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
-import { ShoppingCart, Plus, Minus, UtensilsCrossed, CheckCircle } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
-import type { Restaurant, MenuCategory, MenuItem, Order } from '@/lib/types';
+import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { formatDistanceToNow } from 'date-fns';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -31,12 +35,78 @@ interface CartItem extends MenuItem {
   quantity: number;
 }
 
+type Screen = 'setup' | 'menu' | 'status';
+
+const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }> = {
+    new: { text: "Order Placed", icon: <Clock className="h-5 w-5" /> },
+    accepted: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
+    preparing: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
+    ready: { text: "Ready for Pickup", icon: <UtensilsCrossed className="h-5 w-5" /> },
+    completed: { text: "Completed", icon: <Info className="h-5 w-5" /> },
+    cancelled: { text: "Cancelled", icon: <Info className="h-5 w-5" /> },
+}
+
 export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps) {
+  const [screen, setScreen] = useState<Screen>('setup');
+  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [orderPlaced, setOrderPlaced] = useState(false);
+  const [pax, setPax] = useState(1);
+  const [orderType, setOrderType] = useState<OrderType>('dine-in');
   const { toast } = useToast();
 
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
+
+  const getActiveOrderForTable = useCallback(() => {
+    try {
+        const allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({ ...o, createdAt: new Date(o.createdAt)}));
+        const tableOrder = allOrders.find(o => o.restaurantId === restaurant.id && o.tableId === tableId && o.status !== 'completed' && o.status !== 'cancelled');
+        return tableOrder || null;
+    } catch (e) {
+        console.error("Failed to parse orders from localStorage", e);
+        return null;
+    }
+  }, [restaurant.id, tableId]);
+
+  const startNewOrder = useCallback(() => {
+    setActiveOrder(null);
+    setCart([]);
+    setPax(1);
+    setOrderType('dine-in');
+    setScreen('setup');
+  }, []);
+
+  useEffect(() => {
+    const order = getActiveOrderForTable();
+    if (order) {
+        setActiveOrder(order);
+        const cartItems: CartItem[] = order.items.map(item => {
+            const menuItem = items.find(mi => mi.name === item.name);
+            return { ...menuItem!, ...item };
+        }).filter(Boolean);
+        setCart(cartItems);
+        setPax(order.pax);
+        setOrderType(order.orderType);
+        setScreen('status');
+    } else {
+        setScreen('setup');
+    }
+
+    const handleStorageChange = () => {
+        const updatedOrder = getActiveOrderForTable();
+        if (updatedOrder) {
+            setActiveOrder(updatedOrder);
+            if (updatedOrder.status === 'completed' || updatedOrder.status === 'cancelled') {
+                setScreen('status'); // Stay on status screen to show final state
+            }
+        } else if (activeOrder) { // If there was an active order and now there isn't
+            startNewOrder();
+        }
+    }
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [getActiveOrderForTable, items, activeOrder, startNewOrder]);
+
 
   const addToCart = (item: MenuItem) => {
     setCart((currentCart) => {
@@ -66,47 +136,164 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const handleCheckout = () => {
-    const newOrder: Order = {
-        id: `order-${Date.now()}`,
-        restaurantId: restaurant.id,
-        tableId: tableId,
-        items: cart.map(item => ({
-            name: item.name,
-            quantity: item.quantity,
-            price: item.price,
-            station: item.station,
-        })),
-        totalAmount: totalPrice,
-        status: 'new',
-        paymentStatus: 'paid', // Assume payment is successful
-        createdAt: new Date(),
-    };
-
-    try {
-        // Store in local storage to be picked up by the dashboard
-        const existingOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-        localStorage.setItem('orders', JSON.stringify([newOrder, ...existingOrders]));
-        
-        // Dispatch a storage event to notify other tabs (the dashboard)
-        window.dispatchEvent(new Event('storage'));
-    } catch (e) {
-        console.error("Could not save order to local storage.", e);
+  const handlePlaceOrUpdateOrder = () => {
+    if (cart.length === 0) {
+        toast({ variant: 'destructive', title: "Your cart is empty!" });
+        return;
     }
 
+    try {
+        let allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]');
+        let newActiveOrder: Order;
+        
+        if (activeOrder) { // Update existing order (add-on)
+            newActiveOrder = { ...activeOrder, items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })), totalAmount: totalPrice, pax, orderType };
+            allOrders = allOrders.map(o => o.id === activeOrder.id ? newActiveOrder : o);
+            toast({ title: "Order Updated", description: "Your new items have been added." });
+        } else { // Create new order
+            newActiveOrder = {
+                id: `order-${Date.now()}`,
+                restaurantId: restaurant.id,
+                tableId,
+                items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })),
+                totalAmount: totalPrice,
+                status: 'new',
+                paymentStatus: 'paid', // Assume payment is successful
+                createdAt: new Date(),
+                pax,
+                orderType,
+            };
+            allOrders = [newActiveOrder, ...allOrders];
+            toast({ title: "Order Placed!", description: "Your order has been sent to the kitchen." });
+        }
+        
+        localStorage.setItem('orders', JSON.stringify(allOrders));
+        window.dispatchEvent(new Event('storage'));
+        
+        setActiveOrder(newActiveOrder);
+        setScreen('status');
 
-    setOrderPlaced(true);
+    } catch (e) {
+        console.error("Could not save order to local storage.", e);
+        toast({ variant: 'destructive', title: 'Error placing order.' });
+    }
   };
-  
-  if (orderPlaced) {
-    return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-background p-8 text-center">
-            <CheckCircle className="h-24 w-24 text-green-500 mb-4" />
-            <h1 className="text-4xl font-bold font-headline mb-2">Thank You!</h1>
-            <p className="text-xl text-muted-foreground mb-1">Your order has been placed.</p>
-            <p className="text-lg text-muted-foreground">It will be served at <span className="font-bold text-primary">{tableId.replace('-', ' ')}</span> shortly.</p>
-        </div>
-    );
+
+  const renderContent = () => {
+    switch(screen) {
+        case 'setup':
+            return (
+                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8">
+                    <Card className="w-full max-w-md">
+                        <CardContent className="p-6 space-y-6">
+                            <h2 className="text-2xl font-bold text-center">Welcome!</h2>
+                            <div className="space-y-2">
+                                <Label htmlFor="pax">How many people?</Label>
+                                <Input id="pax" type="number" min="1" value={pax} onChange={(e) => setPax(parseInt(e.target.value, 10) || 1)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Order Type</Label>
+                                <RadioGroup defaultValue="dine-in" value={orderType} onValueChange={(value: OrderType) => setOrderType(value)}>
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="dine-in" id="dine-in" />
+                                        <Label htmlFor="dine-in">Dine-In</Label>
+                                    </div>
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="take-away" id="take-away" />
+                                        <Label htmlFor="take-away">Take Away</Label>
+                                    </div>
+                                </RadioGroup>
+                            </div>
+                            <Button size="lg" className="w-full" onClick={() => setScreen('menu')}>Start Ordering</Button>
+                        </CardContent>
+                    </Card>
+                </div>
+            );
+        case 'status':
+            if (!activeOrder) return null;
+            const isFinished = activeOrder.status === 'completed' || activeOrder.status === 'cancelled';
+            return (
+                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8 text-center">
+                    <Card className="w-full max-w-md">
+                         <CardHeader>
+                            <CardTitle className="flex justify-between items-center">
+                                <span>Your Order</span>
+                                <Badge variant="outline">#{activeOrder.id.slice(-6)}</Badge>
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div className="flex items-center justify-center gap-3 text-xl font-semibold text-primary">
+                                {statusDisplay[activeOrder.status].icon}
+                                <span>{statusDisplay[activeOrder.status].text}</span>
+                            </div>
+                            <ScrollArea className="h-40">
+                                <ul className="text-sm text-left space-y-1">
+                                    {activeOrder.items.map((item, index) => (
+                                        <li key={index}>
+                                            <span className="font-bold">{item.quantity}x</span> {item.name}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </ScrollArea>
+                            <Separator/>
+                            <div className="flex justify-between font-bold text-lg">
+                                <span>Total</span>
+                                <span>${activeOrder.totalAmount.toFixed(2)}</span>
+                            </div>
+
+                            {isFinished ? (
+                                <div className="space-y-2">
+                                    <p className="text-muted-foreground">{activeOrder.status === 'completed' ? 'Thank you for your order!' : 'This order was cancelled.'}</p>
+                                    <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
+                                </div>
+                            ) : (
+                                <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
+                            )}
+                        </CardContent>
+                    </Card>
+                </div>
+            )
+        case 'menu':
+            return (
+                <>
+                {categories.sort((a,b)=>a.sortOrder-b.sortOrder).map((category) => (
+                  <section key={category.id} className="mb-8">
+                    <h2 className="text-2xl font-bold mb-4">{category.name}</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {items.filter((item) => item.categoryId === category.id && item.available).map((item) => (
+                        <Card key={item.id} className={cn("overflow-hidden flex flex-col", !item.available && "opacity-50")}>
+                            <div className="flex-1 p-4">
+                                <div className="flex gap-4">
+                                    <div className="flex-1 space-y-1">
+                                        <h3 className="font-semibold text-lg">{item.name}</h3>
+                                        <p className="text-sm text-muted-foreground h-10">{item.description}</p>
+                                    </div>
+                                     <Image
+                                        alt={item.name}
+                                        className="aspect-square w-24 rounded-md object-cover"
+                                        height="100"
+                                        src={item.imageUrl}
+                                        width="100"
+                                        data-ai-hint={item.imageHint}
+                                    />
+                                </div>
+                            </div>
+                          <div className="p-4 pt-0 flex justify-between items-center">
+                            <p className="font-bold text-lg">${item.price.toFixed(2)}</p>
+                            <Button onClick={() => addToCart(item)} disabled={!item.available}>
+                              Add to Cart
+                            </Button>
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </>
+            );
+        default:
+            return null;
+    }
   }
 
 
@@ -132,42 +319,10 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
       </header>
 
       <main className="p-4 md:p-8 max-w-6xl mx-auto">
-        {categories.sort((a,b)=>a.sortOrder-b.sortOrder).map((category) => (
-          <section key={category.id} className="mb-8">
-            <h2 className="text-2xl font-bold mb-4">{category.name}</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {items.filter((item) => item.categoryId === category.id && item.available).map((item) => (
-                <Card key={item.id} className={cn("overflow-hidden flex flex-col", !item.available && "opacity-50")}>
-                    <div className="flex-1 p-4">
-                        <div className="flex gap-4">
-                            <div className="flex-1 space-y-1">
-                                <h3 className="font-semibold text-lg">{item.name}</h3>
-                                <p className="text-sm text-muted-foreground">{item.description}</p>
-                            </div>
-                             <Image
-                                alt={item.name}
-                                className="aspect-square w-24 rounded-md object-cover"
-                                height="100"
-                                src={item.imageUrl}
-                                width="100"
-                                data-ai-hint={item.imageHint}
-                            />
-                        </div>
-                    </div>
-                  <div className="p-4 pt-0 flex justify-between items-center">
-                    <p className="font-bold text-lg">${item.price.toFixed(2)}</p>
-                    <Button onClick={() => addToCart(item)} disabled={!item.available}>
-                      Add to Cart
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </section>
-        ))}
+        {renderContent()}
       </main>
 
-      {totalItems > 0 && (
+      {totalItems > 0 && screen === 'menu' && (
         <Sheet>
             <SheetTrigger asChild>
                 <div className="fixed bottom-4 right-4 z-50">
@@ -206,8 +361,8 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
                             <span>Total</span>
                             <span>${totalPrice.toFixed(2)}</span>
                         </div>
-                        <Button size="lg" className="w-full" onClick={handleCheckout}>
-                            Checkout & Pay
+                        <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder}>
+                            {activeOrder ? 'Update Order' : 'Place Order'}
                         </Button>
                     </div>
                 </SheetFooter>

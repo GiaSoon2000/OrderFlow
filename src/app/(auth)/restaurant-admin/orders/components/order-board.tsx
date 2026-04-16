@@ -24,6 +24,7 @@ import type { Order, OrderStatus } from "@/lib/types";
 import { orders as initialOrders, printers as allPrinters } from "@/lib/data";
 import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
 
@@ -37,55 +38,69 @@ const statusMap: Record<OrderStatus, { next?: OrderStatus; title: string }> = {
 };
 
 export function OrderBoard() {
-  const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const { toast } = useToast();
   const restaurantId = "resto-1";
 
-  useEffect(() => {
-    const syncOrders = () => {
-        try {
-            const storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-                ...o,
-                createdAt: new Date(o.createdAt),
-            }));
-      
-            const currentOrderIds = new Set(orders.map(o => o.id));
-            const newOrdersFromStorage = storedOrders.filter(o => !currentOrderIds.has(o.id) && o.restaurantId === restaurantId);
+  const loadOrders = () => {
+    try {
+        let storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
+            ...o,
+            createdAt: new Date(o.createdAt),
+        }));
 
-            if (newOrdersFromStorage.length > 0) {
-                setOrders(prev => [...newOrdersFromStorage, ...prev]);
-            }
-        } catch (e) {
-            console.error("Could not sync orders from local storage.", e);
+        // In a real app, you'd fetch from a DB. Here we merge with initial data for demo purposes.
+        const storedOrderIds = new Set(storedOrders.map(o => o.id));
+        const missingInitialOrders = initialOrders.filter(o => !storedOrderIds.has(o.id));
+        if (missingInitialOrders.length > 0) {
+            storedOrders = [...storedOrders, ...missingInitialOrders];
+            localStorage.setItem('orders', JSON.stringify(storedOrders));
         }
-    };
 
-    syncOrders();
+        setOrders(storedOrders.filter(o => o.restaurantId === restaurantId));
+    } catch (e) {
+        console.error("Could not sync orders from local storage.", e);
+        setOrders(initialOrders.filter(o => o.restaurantId === restaurantId));
+    }
+  };
 
-    window.addEventListener('storage', syncOrders);
+  useEffect(() => {
+    loadOrders();
+    window.addEventListener('storage', loadOrders);
     
     const interval = setInterval(() => {
-        const newOrder: Order = {
-            id: `order-${Date.now()}`,
-            restaurantId: 'resto-1',
-            tableId: `table-${Math.floor(Math.random() * 3) + 1}`,
-            items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }],
-            totalAmount: 12.99,
-            status: 'new',
-            paymentStatus: 'paid',
-            createdAt: new Date(),
-        };
-        setOrders(prev => [newOrder, ...prev]);
+        // This is just for demo to simulate new orders coming in.
+        // In a real-world scenario, you would use WebSockets.
+        const allLocalStorageOrders = JSON.parse(localStorage.getItem('orders') || '[]');
+        if (!allLocalStorageOrders.find((o: Order) => o.tableId === 'table-simulation' && o.status === 'new')) {
+            const newOrder: Order = {
+                id: `order-${Date.now()}`,
+                restaurantId: 'resto-1',
+                tableId: 'table-simulation',
+                items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }],
+                totalAmount: 12.99,
+                status: 'new',
+                paymentStatus: 'paid',
+                createdAt: new Date(),
+                pax: 1,
+                orderType: 'dine-in',
+            };
+
+            const currentOrders = JSON.parse(localStorage.getItem('orders') || '[]');
+            localStorage.setItem('orders', JSON.stringify([newOrder, ...currentOrders]));
+            window.dispatchEvent(new Event('storage'));
+        }
     }, 30000);
 
     return () => {
-        window.removeEventListener('storage', syncOrders);
+        window.removeEventListener('storage', loadOrders);
         clearInterval(interval);
     };
-  }, [orders]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Run only on mount
 
   const simulateStationPrinting = (order: Order) => {
     const stationItems = order.items.reduce((acc, item) => {
@@ -113,14 +128,28 @@ export function OrderBoard() {
   };
 
   const handleUpdateStatus = (orderId: string, newStatus: OrderStatus) => {
-    setOrders((prevOrders) =>
-      prevOrders.map((order) =>
-        order.id === orderId ? { ...order, status: newStatus } : order
-      )
-    );
-    if (newStatus === 'accepted') {
-        const order = orders.find(o => o.id === orderId);
-        if (order) simulateStationPrinting(order);
+    try {
+        let allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({ ...o, createdAt: new Date(o.createdAt) }));
+        let orderToPrint: Order | undefined;
+
+        allOrders = allOrders.map(order => {
+            if (order.id === orderId) {
+                if (newStatus === 'accepted') orderToPrint = order;
+                return { ...order, status: newStatus };
+            }
+            return order;
+        });
+
+        localStorage.setItem('orders', JSON.stringify(allOrders));
+        window.dispatchEvent(new Event('storage'));
+        // loadOrders(); // This is called by the storage event listener
+
+        if (orderToPrint) {
+            simulateStationPrinting(orderToPrint);
+        }
+    } catch (e) {
+        console.error("Failed to update status", e);
+        toast({ variant: 'destructive', title: "Error updating order status" });
     }
   };
 
@@ -132,14 +161,21 @@ export function OrderBoard() {
   const handlePrintReceipt = (order: Order) => {
     const cashierPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === 'cashier' && p.status === 'online');
     if (cashierPrinter) {
+        const receiptContent = `Order: #${order.id.slice(-6)}
+Table: ${order.tableId.replace('-', ' ')} (${order.pax} pax)
+Type: ${order.orderType}
+Time: ${order.createdAt.toLocaleTimeString()}
+--------------------------------
+${order.items.map(i => `${i.quantity}x ${i.name}`.padEnd(20) + `$${(i.quantity * i.price).toFixed(2)}`).join('\n')}
+--------------------------------
+Total: $${order.totalAmount.toFixed(2)}`;
+
         toast({
             title: `Printing Receipt to ${cashierPrinter.name}`,
             description: (
                 <pre className="mt-2 w-[340px] rounded-md bg-slate-950 p-4">
                     <code className="text-white text-xs whitespace-pre-wrap">
-                        {`Order: #${order.id.slice(-6)}\nTable: ${order.tableId.replace('-', ' ')}\nTime: ${order.createdAt.toLocaleTimeString()}\n--------------------------------\n`+
-                        order.items.map(i => `${i.quantity}x ${i.name}`.padEnd(20) + `$${(i.quantity * i.price).toFixed(2)}\n`).join('') +
-                        `--------------------------------\nTotal: $${order.totalAmount.toFixed(2)}`}
+                        {receiptContent}
                     </code>
                 </pre>
             )
@@ -234,18 +270,24 @@ export function OrderBoard() {
             </DialogHeader>
             {selectedOrder && (
                 <div className="space-y-4">
-                    <div className="text-sm text-muted-foreground">
-                        Placed {formatDistanceToNow(selectedOrder.createdAt, { addSuffix: true })}
+                     <div className="text-sm text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1">
+                        <span>Placed {formatDistanceToNow(selectedOrder.createdAt, { addSuffix: true })}</span>
+                        <span className="capitalize">Type: {selectedOrder.orderType}</span>
+                        <span>Table: {selectedOrder.tableId.replace('-', ' ')}</span>
+                        <span>Guests: {selectedOrder.pax}</span>
                     </div>
+                    <Separator />
                     <div className="space-y-2">
                         <h4 className="font-semibold">Items</h4>
-                        <ul className="list-disc pl-5 space-y-1 text-sm">
-                            {selectedOrder.items.map((item, index) => (
-                                <li key={index}>
-                                    <span className="font-bold">{item.quantity}x</span> {item.name} ({item.station}) - ${(item.price * item.quantity).toFixed(2)}
-                                </li>
-                            ))}
-                        </ul>
+                        <ScrollArea className="h-32">
+                          <ul className="list-disc pl-5 space-y-1 text-sm">
+                              {selectedOrder.items.map((item, index) => (
+                                  <li key={index}>
+                                      <span className="font-bold">{item.quantity}x</span> {item.name} ({item.station}) - ${(item.price * item.quantity).toFixed(2)}
+                                  </li>
+                              ))}
+                          </ul>
+                        </ScrollArea>
                     </div>
                     <Separator />
                     <div className="flex justify-between font-bold text-lg">

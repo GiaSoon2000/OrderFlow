@@ -59,6 +59,7 @@ export interface QRTable {
 
 export type OrderStatus = "new" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
 export type PaymentStatus = "pending" | "paid" | "failed";
+export type OrderType = "dine-in" | "take-away";
 
 export interface OrderItem {
   name: string;
@@ -76,6 +77,8 @@ export interface Order {
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   createdAt: Date;
+  pax: number;
+  orderType: OrderType;
 }
 
 export interface Printer {
