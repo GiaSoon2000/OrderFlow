@@ -77,36 +77,39 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
   }, []);
 
   useEffect(() => {
-    const order = getActiveOrderForTable();
-    if (order) {
-        setActiveOrder(order);
-        const cartItems: CartItem[] = order.items.map(item => {
-            const menuItem = items.find(mi => mi.name === item.name);
-            return { ...menuItem!, ...item };
-        }).filter(Boolean);
-        setCart(cartItems);
-        setPax(order.pax);
-        setOrderType(order.orderType);
-        setScreen('status');
-    } else {
-        setScreen('setup');
-    }
+    const syncStateFromStorage = () => {
+        const orderInStorage = getActiveOrderForTable();
 
-    const handleStorageChange = () => {
-        const updatedOrder = getActiveOrderForTable();
-        if (updatedOrder) {
-            setActiveOrder(updatedOrder);
-            if (updatedOrder.status === 'completed' || updatedOrder.status === 'cancelled') {
-                setScreen('status'); // Stay on status screen to show final state
+        setActiveOrder(currentActiveOrder => {
+            if (JSON.stringify(orderInStorage) === JSON.stringify(currentActiveOrder)) {
+                return currentActiveOrder; 
             }
-        } else if (activeOrder) { // If there was an active order and now there isn't
-            startNewOrder();
-        }
-    }
 
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [getActiveOrderForTable, items, activeOrder, startNewOrder]);
+            if (orderInStorage) {
+                const cartItems: CartItem[] = orderInStorage.items.map(item => {
+                    const menuItem = items.find(mi => mi.name === item.name);
+                    return { ...menuItem!, ...item };
+                }).filter(Boolean);
+                setCart(cartItems);
+                setPax(orderInStorage.pax);
+                setOrderType(orderInStorage.orderType);
+                setScreen('status');
+            } else {
+                if (currentActiveOrder) {
+                    startNewOrder();
+                } else {
+                    setScreen('setup');
+                }
+            }
+            return orderInStorage;
+        });
+    };
+
+    syncStateFromStorage();
+    window.addEventListener('storage', syncStateFromStorage);
+
+    return () => window.removeEventListener('storage', syncStateFromStorage);
+  }, [getActiveOrderForTable, items, startNewOrder]);
 
 
   const addToCart = (item: MenuItem) => {
