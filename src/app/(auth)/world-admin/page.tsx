@@ -1,21 +1,99 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Globe, Building, DollarSign, ListOrdered } from "lucide-react";
 import { CountryTable } from "./components/country-table";
-import { countries, restaurants, orders as allInitialOrders } from "@/lib/data";
-import type { Order } from "@/lib/types";
+import {
+  countries as initialCountries,
+  restaurants as initialRestaurants,
+  orders as initialOrders,
+} from "@/lib/data";
+import type { Order, Country, Restaurant } from "@/lib/types";
+import { Skeleton } from "@/components/ui/skeleton";
+
+interface WorldStats {
+  totalRevenue: number;
+  totalOrders: number;
+  activeCountries: number;
+  totalCountries: number;
+  activeRestaurants: number;
+  totalRestaurants: number;
+}
 
 export default function WorldAdminDashboard() {
-  // In a real app, this would be fetched from a persistent database.
-  // For this demo, we can assume localStorage holds the most current order data.
-  // This component is a Server Component, so we cannot access localStorage directly.
-  // We will use the initial data as a fallback. A more robust solution would
-  // involve an API route or server action to fetch this data.
-  const orders: Order[] = allInitialOrders.map(o => ({...o, createdAt: new Date(o.createdAt)}));
+  const [stats, setStats] = useState<WorldStats | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const totalRevenue = orders.reduce((sum, order) => sum + order.totalAmount, 0);
-  const totalOrders = orders.length;
-  const activeCountries = countries.filter(c => c.status === 'active').length;
-  const activeRestaurants = restaurants.filter(r => r.status === 'active').length;
+  useEffect(() => {
+    const allOrders: Order[] = JSON.parse(
+      localStorage.getItem("orders") || JSON.stringify(initialOrders)
+    ).map((o: any) => ({ ...o, createdAt: new Date(o.createdAt) }));
+
+    let allCountries: Country[];
+    try {
+      const storedCountries = localStorage.getItem("countries");
+      allCountries = storedCountries
+        ? JSON.parse(storedCountries)
+        : initialCountries;
+    } catch (e) {
+      allCountries = initialCountries;
+    }
+
+    let allRestaurants: Restaurant[];
+    try {
+      const storedRestaurants = localStorage.getItem("restaurants");
+      allRestaurants = storedRestaurants
+        ? JSON.parse(storedRestaurants)
+        : initialRestaurants;
+    } catch (e) {
+      allRestaurants = initialRestaurants;
+    }
+
+    const totalRevenue = allOrders.reduce(
+      (sum, order) => sum + order.totalAmount,
+      0
+    );
+    const totalOrders = allOrders.length;
+    const activeCountries = allCountries.filter(
+      (c) => c.status === "active"
+    ).length;
+    const activeRestaurants = allRestaurants.filter(
+      (r) => r.status === "active"
+    ).length;
+
+    setStats({
+      totalRevenue,
+      totalOrders,
+      activeCountries,
+      totalCountries: allCountries.length,
+      activeRestaurants,
+      totalRestaurants: allRestaurants.length,
+    });
+    setLoading(false);
+  }, []);
+
+  if (loading || !stats) {
+    return (
+      <>
+        <div className="grid gap-4 md:grid-cols-2 md:gap-8 lg:grid-cols-4">
+            <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><Skeleton className="h-4 w-24" /></CardHeader><CardContent><Skeleton className="h-6 w-32" /><Skeleton className="h-4 w-24 mt-2" /></CardContent></Card>
+            <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><Skeleton className="h-4 w-24" /></CardHeader><CardContent><Skeleton className="h-6 w-32" /><Skeleton className="h-4 w-24 mt-2" /></CardContent></Card>
+            <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><Skeleton className="h-4 w-24" /></CardHeader><CardContent><Skeleton className="h-6 w-32" /><Skeleton className="h-4 w-24 mt-2" /></CardContent></Card>
+            <Card><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><Skeleton className="h-4 w-24" /></CardHeader><CardContent><Skeleton className="h-6 w-32" /><Skeleton className="h-4 w-24 mt-2" /></CardContent></Card>
+        </div>
+        <div className="mt-8">
+            <Skeleton className="h-8 w-64 mb-4" />
+            <Card>
+                <CardContent className="p-6">
+                    <Skeleton className="h-40 w-full" />
+                </CardContent>
+            </Card>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -26,8 +104,15 @@ export default function WorldAdminDashboard() {
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">${totalRevenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-            <p className="text-xs text-muted-foreground">Across all restaurants</p>
+            <div className="text-2xl font-bold">
+              ${stats.totalRevenue.toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Across all restaurants
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -36,34 +121,48 @@ export default function WorldAdminDashboard() {
             <ListOrdered className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">+{totalOrders.toLocaleString()}</div>
+            <div className="text-2xl font-bold">
+              +{stats.totalOrders.toLocaleString()}
+            </div>
             <p className="text-xs text-muted-foreground">From all time</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Countries</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              Active Countries
+            </CardTitle>
             <Globe className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{activeCountries}</div>
-            <p className="text-xs text-muted-foreground">out of {countries.length} total</p>
+            <div className="text-2xl font-bold">{stats.activeCountries}</div>
+            <p className="text-xs text-muted-foreground">
+              out of {stats.totalCountries} total
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Restaurants</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              Active Restaurants
+            </CardTitle>
             <Building className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{activeRestaurants}</div>
-            <p className="text-xs text-muted-foreground">out of {restaurants.length} total</p>
+            <div className="text-2xl font-bold">
+              {stats.activeRestaurants}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              out of {stats.totalRestaurants} total
+            </p>
           </CardContent>
         </Card>
       </div>
       <div>
-        <h2 className="text-2xl font-bold tracking-tight my-4">Country Management</h2>
-        <CountryTable restaurants={restaurants} />
+        <h2 className="text-2xl font-bold tracking-tight my-4">
+          Country Management
+        </h2>
+        <CountryTable />
       </div>
     </>
   );

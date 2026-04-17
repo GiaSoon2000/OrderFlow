@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
-import { users as allUsers, restaurants as allRestaurants } from '@/lib/data';
+import { users as initialUsers, restaurants as initialRestaurants } from '@/lib/data';
 import type { User, Restaurant } from '@/lib/types';
 import { AdminUserTable } from './components/admin-user-table';
 
@@ -17,9 +17,29 @@ export default function CountryAdminsPage() {
 
   useEffect(() => {
     if (user && user.countryId) {
+      let allRestaurants: Restaurant[];
+      try {
+        const stored = localStorage.getItem('restaurants');
+        allRestaurants = stored ? JSON.parse(stored) : initialRestaurants;
+      } catch(e) { allRestaurants = initialRestaurants; }
+      
       const countryRestaurants = allRestaurants.filter(r => r.countryId === user.countryId);
       setRestaurants(countryRestaurants);
       const restaurantIds = countryRestaurants.map(r => r.id);
+
+      let allUsers: User[];
+      try {
+        const storedUsers = localStorage.getItem('users');
+        if (storedUsers) {
+            allUsers = JSON.parse(storedUsers);
+        } else {
+            allUsers = initialUsers;
+            localStorage.setItem('users', JSON.stringify(initialUsers));
+        }
+      } catch (e) {
+          console.error("Failed to load users", e);
+          allUsers = initialUsers;
+      }
 
       const countryAdmins = allUsers.filter(u => u.role === 'RestaurantAdmin' && u.restaurantId && restaurantIds.includes(u.restaurantId));
       setAdmins(countryAdmins);

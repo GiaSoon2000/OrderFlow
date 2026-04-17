@@ -48,6 +48,14 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
   const [currentUser, setCurrentUser] = React.useState<User | null>(null);
   const { toast } = useToast();
 
+  React.useEffect(() => {
+    setAdmins(initialAdmins);
+  }, [initialAdmins]);
+
+  const updateGlobalUsers = (updatedUserList: User[]) => {
+    localStorage.setItem('users', JSON.stringify(updatedUserList));
+  };
+
   const getRestaurantName = (restaurantId?: string) => {
     return restaurants.find(r => r.id === restaurantId)?.name || 'N/A';
   }
@@ -63,9 +71,13 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
   };
   
   const handleDelete = (user: User) => {
-    // In a real app, you would make an API call to delete the user.
-    // Here we'll just filter them out of the local state.
     setAdmins(admins.filter(a => a.id !== user.id));
+    
+    try {
+        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
+        updateGlobalUsers(allUsers.filter(u => u.id !== user.id));
+    } catch(e) { console.error(e); }
+
     toast({ title: "Admin Deleted", description: `Successfully removed ${user.email}.` });
   };
 
@@ -80,6 +92,13 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
     if (currentUser) {
       // Edit
       setAdmins(admins.map(u => u.id === currentUser.id ? { ...u, email, restaurantId } : u));
+      
+      try {
+        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
+        const updatedAllUsers = allUsers.map(u => u.id === currentUser.id ? { ...u, email, restaurantId, role: 'RestaurantAdmin', countryId: countryAdmin.countryId } : u);
+        updateGlobalUsers(updatedAllUsers);
+      } catch(e) { console.error(e); }
+
       toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
     } else {
       // Create
@@ -91,6 +110,12 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
         countryId: countryAdmin.countryId
       };
       setAdmins([...admins, newUser]);
+
+      try {
+        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
+        updateGlobalUsers([...allUsers, newUser]);
+      } catch(e) { console.error(e); }
+
       toast({ title: "Admin Created", description: `Successfully created ${email}.` });
     }
     setIsFormOpen(false);

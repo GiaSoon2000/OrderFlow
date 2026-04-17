@@ -1,3 +1,4 @@
+
 "use client";
 
 import * as React from "react";
@@ -42,22 +43,55 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Country, Restaurant } from "@/lib/types";
-import { countries as initialCountries } from "@/lib/data";
+import { countries as initialCountries, restaurants as initialRestaurants } from "@/lib/data";
 
-export function CountryTable({ restaurants }: { restaurants: Restaurant[] }) {
-  const [countries, setCountries] = React.useState<Country[]>(initialCountries);
+export function CountryTable() {
+  const [countries, setCountries] = React.useState<Country[]>([]);
+  const [allRestaurants, setAllRestaurants] = React.useState<Restaurant[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [currentCountry, setCurrentCountry] = React.useState<Country | null>(null);
   const { toast } = useToast();
 
+  React.useEffect(() => {
+    try {
+        const storedCountries = localStorage.getItem('countries');
+        if (storedCountries) {
+            setCountries(JSON.parse(storedCountries));
+        } else {
+            setCountries(initialCountries);
+            localStorage.setItem('countries', JSON.stringify(initialCountries));
+        }
+    } catch(e) {
+        console.error("Failed to load countries from local storage", e);
+        setCountries(initialCountries);
+    }
+
+    try {
+        const storedRestaurants = localStorage.getItem('restaurants');
+        if (storedRestaurants) {
+            setAllRestaurants(JSON.parse(storedRestaurants));
+        } else {
+            setAllRestaurants(initialRestaurants);
+            localStorage.setItem('restaurants', JSON.stringify(initialRestaurants));
+        }
+    } catch(e) {
+        console.error("Failed to load restaurants from local storage", e);
+        setAllRestaurants(initialRestaurants);
+    }
+  }, []);
+
+  const updateLocalStorage = (data: Country[]) => {
+    localStorage.setItem('countries', JSON.stringify(data));
+  };
+
   const restaurantsPerCountry = React.useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const restaurant of restaurants) {
+    for (const restaurant of allRestaurants) {
         counts[restaurant.countryId] = (counts[restaurant.countryId] || 0) + 1;
     }
     return counts;
-  }, [restaurants]);
+  }, [allRestaurants]);
 
   const handleEdit = (country: Country) => {
     setCurrentCountry(country);
@@ -79,24 +113,27 @@ export function CountryTable({ restaurants }: { restaurants: Restaurant[] }) {
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const status = formData.get("status") === 'on' ? 'active' : 'inactive';
+    let updatedCountries: Country[];
 
     if (currentCountry) {
-      // Edit
-      setCountries(countries.map(c => c.id === currentCountry.id ? { ...c, name, status } : c));
+      updatedCountries = countries.map(c => c.id === currentCountry.id ? { ...c, name, status } : c);
       toast({ title: "Country Updated", description: `Successfully updated ${name}.` });
     } else {
-      // Create
       const newCountry: Country = { id: `country-${Date.now()}`, name, status };
-      setCountries([...countries, newCountry]);
+      updatedCountries = [...countries, newCountry];
       toast({ title: "Country Created", description: `Successfully created ${name}.` });
     }
+    setCountries(updatedCountries);
+    updateLocalStorage(updatedCountries);
     setIsFormOpen(false);
     setCurrentCountry(null);
   };
 
   const confirmDelete = () => {
     if (currentCountry) {
-        setCountries(countries.filter(c => c.id !== currentCountry.id));
+        const updatedCountries = countries.filter(c => c.id !== currentCountry.id);
+        setCountries(updatedCountries);
+        updateLocalStorage(updatedCountries);
         toast({ title: "Country Deleted", description: `Successfully deleted ${currentCountry.name}.` });
     }
     setIsAlertOpen(false);

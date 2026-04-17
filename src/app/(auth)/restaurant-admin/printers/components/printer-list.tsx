@@ -1,3 +1,4 @@
+
 "use client";
 
 import * as React from "react";
@@ -63,9 +64,29 @@ export function PrinterList() {
 
   React.useEffect(() => {
     if (restaurantId) {
-        setPrinters(initialPrinters.filter(p => p.restaurantId === restaurantId));
+        try {
+            const storageKey = `printers_${restaurantId}`;
+            const storedPrinters: Printer[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
+            if (storedPrinters.length > 0) {
+                setPrinters(storedPrinters);
+            } else {
+                const restaurantPrinters = initialPrinters.filter(p => p.restaurantId === restaurantId);
+                setPrinters(restaurantPrinters);
+                localStorage.setItem(storageKey, JSON.stringify(restaurantPrinters));
+            }
+        } catch (e) {
+            console.error("Failed to load printers from local storage", e);
+            const restaurantPrinters = initialPrinters.filter(p => p.restaurantId === restaurantId);
+            setPrinters(restaurantPrinters);
+        }
     }
   }, [restaurantId]);
+
+  const updateLocalStorage = (data: Printer[]) => {
+    if (restaurantId) {
+        localStorage.setItem(`printers_${restaurantId}`, JSON.stringify(data));
+    }
+  };
 
   const handleEdit = (printer: Printer) => {
     setCurrentPrinter(printer);
@@ -91,9 +112,10 @@ export function PrinterList() {
     const ipAddress = formData.get("ipAddress") as string;
     const station = formData.get("station") as "kitchen" | "bar" | "dessert" | "cashier";
     const status = formData.get("status") === 'on' ? 'online' : 'offline';
+    let updatedPrinters: Printer[];
 
     if (currentPrinter) {
-      setPrinters(printers.map(p => p.id === currentPrinter.id ? { ...p, name, ipAddress, station, status } : p));
+      updatedPrinters = printers.map(p => p.id === currentPrinter.id ? { ...p, name, ipAddress, station, status } : p);
       toast({ title: "Printer Updated", description: `Successfully updated ${name}.` });
     } else {
       const newPrinter: Printer = { 
@@ -104,16 +126,21 @@ export function PrinterList() {
         station,
         status,
        };
-      setPrinters([...printers, newPrinter]);
+      updatedPrinters = [...printers, newPrinter];
       toast({ title: "Printer Created", description: `Successfully created ${name}.` });
     }
+
+    setPrinters(updatedPrinters);
+    updateLocalStorage(updatedPrinters);
     setIsFormOpen(false);
     setCurrentPrinter(null);
   };
 
   const confirmDelete = () => {
     if (currentPrinter) {
-        setPrinters(printers.filter(p => p.id !== currentPrinter.id));
+        const updatedPrinters = printers.filter(p => p.id !== currentPrinter.id);
+        setPrinters(updatedPrinters);
+        updateLocalStorage(updatedPrinters);
         toast({ title: "Printer Deleted", description: `Successfully deleted ${currentPrinter.name}.` });
     }
     setIsAlertOpen(false);

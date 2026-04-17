@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from 'react';
@@ -5,7 +6,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building, DollarSign, ListOrdered, Users } from "lucide-react";
 import { Skeleton } from '@/components/ui/skeleton';
-import { countries, restaurants as allRestaurants } from '@/lib/data';
+import { countries as initialCountries, restaurants as initialRestaurants } from '@/lib/data';
 import type { Country, Order, Restaurant } from '@/lib/types';
 import { RestaurantTable } from './components/restaurant-table';
 import { subDays, startOfDay } from 'date-fns';
@@ -34,7 +35,20 @@ export default function CountryAdminDashboard() {
 
   useEffect(() => {
     if (user && user.countryId) {
-      const currentCountry = countries.find(c => c.id === user.countryId);
+      let allCountries: Country[];
+      try {
+        const stored = localStorage.getItem('countries');
+        allCountries = stored ? JSON.parse(stored) : initialCountries;
+      } catch(e) { allCountries = initialCountries; }
+
+      let allRestaurants: Restaurant[];
+      try {
+        const stored = localStorage.getItem('restaurants');
+        allRestaurants = stored ? JSON.parse(stored) : initialRestaurants;
+      } catch(e) { allRestaurants = initialRestaurants; }
+
+
+      const currentCountry = allCountries.find(c => c.id === user.countryId);
       setCountry(currentCountry || null);
 
       if (currentCountry) {

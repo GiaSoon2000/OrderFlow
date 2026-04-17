@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -49,9 +50,29 @@ export function MenuEditor() {
             setCategories(restaurantCategories);
             
             const categoryIds = restaurantCategories.map(c => c.id);
-            setItems(initialItems.filter(i => categoryIds.includes(i.categoryId)));
+            try {
+                const storageKey = `menu_items_${user.restaurantId}`;
+                const storedItems: MenuItem[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                if (storedItems.length > 0) {
+                    setItems(storedItems);
+                } else {
+                    const restaurantItems = initialItems.filter(i => categoryIds.includes(i.categoryId));
+                    setItems(restaurantItems);
+                    localStorage.setItem(storageKey, JSON.stringify(restaurantItems));
+                }
+            } catch (e) {
+                console.error("Failed to load menu items from local storage", e);
+                const restaurantItems = initialItems.filter(i => categoryIds.includes(i.categoryId));
+                setItems(restaurantItems);
+            }
         }
     }, [user]);
+
+    const updateLocalStorage = (data: MenuItem[]) => {
+        if (user?.restaurantId) {
+            localStorage.setItem(`menu_items_${user.restaurantId}`, JSON.stringify(data));
+        }
+    };
 
     const handleEdit = (item: MenuItem) => {
         setCurrentItem(item);
@@ -78,8 +99,9 @@ export function MenuEditor() {
         const available = formData.get("available") === 'on';
 
         if (currentItem) {
+            let updatedItems;
             if (currentItem.id) { // Edit
-                setItems(items.map(i => i.id === currentItem.id ? { ...i, name, description, price, available } : i));
+                updatedItems = items.map(i => i.id === currentItem.id ? { ...i, name, description, price, available } : i);
                 toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
             } else { // Create
                 const newItem: MenuItem = { 
@@ -92,9 +114,11 @@ export function MenuEditor() {
                     imageUrl: 'https://picsum.photos/seed/newitem/600/400',
                     imageHint: 'food'
                 };
-                setItems([...items, newItem]);
+                updatedItems = [...items, newItem];
                 toast({ title: "Item Created", description: `Successfully created ${name}.` });
             }
+            setItems(updatedItems);
+            updateLocalStorage(updatedItems);
         }
         setIsFormOpen(false);
         setCurrentItem(null);
