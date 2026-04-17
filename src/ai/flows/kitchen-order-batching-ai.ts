@@ -13,7 +13,7 @@ import { z } from 'genkit';
 const KitchenOrderItemSchema = z.object({
   name: z.string().describe('The name of the menu item.'),
   quantity: z.number().int().positive().describe('The quantity of the item.'),
-  station: z.enum(['kitchen', 'bar', 'dessert']).describe('The preparation station for this item.'),
+  station: z.enum(['kitchen', 'bar']).describe('The preparation station for this item.'),
 });
 
 const KitchenOrderSchema = z.object({
@@ -34,7 +34,7 @@ const BatchedOrderItemSchema = z.object({
 
 const SuggestedBatchSchema = z.object({
   batchId: z.string().describe('Unique identifier for the suggested batch (e.g., "kitchen_batch_1").'),
-  station: z.enum(['kitchen', 'bar', 'dessert']).describe('The primary preparation station for this batch.'),
+  station: z.enum(['kitchen', 'bar']).describe('The primary preparation station for this batch.'),
   reason: z.string().describe('A brief explanation for this grouping (e.g., "Common items: Burger, Fries", "Same station and items").'),
   ordersInBatch: z.array(z.string()).describe('An array of order IDs included in this batch.'),
   itemsToPrepare: z.array(BatchedOrderItemSchema).describe('Consolidated list of items and their total quantities to prepare for this batch, along with the original order IDs.'),
@@ -56,7 +56,7 @@ const kitchenOrderBatchingPrompt = ai.definePrompt({
   prompt: `You are an expert kitchen manager AI. Your task is to analyze incoming pending food orders and suggest optimal groupings (batches) for efficient preparation and printing. 
 
 Focus on these criteria:
-1.  **Station Grouping**: Group items primarily by their assigned 'station' (kitchen, bar, dessert).
+1.  **Station Grouping**: Group items primarily by their assigned 'station' (kitchen, bar).
 2.  **Item Commonality**: Within each station, identify common items across multiple orders to suggest preparing them together.
 3.  **Efficiency**: The goal is to minimize steps, reduce redundant tasks, and streamline the cooking process.
 

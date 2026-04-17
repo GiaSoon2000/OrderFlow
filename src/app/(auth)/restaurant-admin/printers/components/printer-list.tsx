@@ -106,7 +106,7 @@ export function PrinterList() {
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const ipAddress = formData.get("ipAddress") as string;
-    const station = formData.get("station") as "kitchen" | "bar" | "dessert" | "cashier";
+    const station = formData.get("station") as "kitchen" | "bar" | "cashier";
     const status = formData.get("status") === 'on' ? 'online' : 'offline';
     
     const newDoc = {
@@ -233,7 +233,6 @@ export function PrinterList() {
                     <SelectContent>
                         <SelectItem value="kitchen">Kitchen</SelectItem>
                         <SelectItem value="bar">Bar</SelectItem>
-                        <SelectItem value="dessert">Dessert</SelectItem>
                         <SelectItem value="cashier">Cashier</SelectItem>
                     </SelectContent>
                 </Select>

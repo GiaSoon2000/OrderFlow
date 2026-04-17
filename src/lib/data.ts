@@ -69,8 +69,8 @@ export const menuItems: MenuItem[] = [
   { id: 'item-p4', categoryId: 'cat-2-pastas', name: 'Fettuccine Alfredo', description: 'Creamy parmesan sauce over fettuccine pasta.', price: 16.50, imageUrl: pastaImg.imageUrl, imageHint: "fettuccine alfredo", available: true, station: 'kitchen' },
   { id: 'item-p5', categoryId: 'cat-2-drinks', name: 'Mineral Water', description: 'Still or sparkling water.', price: 2.00, imageUrl: 'https://picsum.photos/seed/water/600/400', imageHint: "water bottle", available: true, station: 'bar' },
   { id: 'item-p6', categoryId: 'cat-2-drinks', name: 'Iced Tea', description: 'Freshly brewed and chilled iced tea.', price: 3.00, imageUrl: 'https://picsum.photos/seed/icedtea/600/400', imageHint: "iced tea", available: true, station: 'bar' },
-  { id: 'item-8', categoryId: 'cat-2-desserts', name: 'Tiramisu', description: 'Classic Italian coffee-flavored dessert.', price: 7.00, imageUrl: dessertImg.imageUrl, imageHint: dessertImg.imageHint, available: true, station: 'dessert' },
-  { id: 'item-p7', categoryId: 'cat-2-desserts', name: 'Lava Cake', description: 'Warm chocolate cake with a gooey molten center.', price: 8.50, imageUrl: dessertImg.imageUrl, imageHint: "chocolate cake", available: true, station: 'dessert' },
+  { id: 'item-8', categoryId: 'cat-2-desserts', name: 'Tiramisu', description: 'Classic Italian coffee-flavored dessert.', price: 7.00, imageUrl: dessertImg.imageUrl, imageHint: dessertImg.imageHint, available: true, station: 'kitchen' },
+  { id: 'item-p7', categoryId: 'cat-2-desserts', name: 'Lava Cake', description: 'Warm chocolate cake with a gooey molten center.', price: 8.50, imageUrl: dessertImg.imageUrl, imageHint: "chocolate cake", available: true, station: 'kitchen' },
 ];
 
 export const qrTables: QRTable[] = [
@@ -116,7 +116,6 @@ export const printers: Printer[] = [
     // Restaurant 1
     { id: 'printer-1', restaurantId: 'resto-1', name: 'Kitchen Printer', ipAddress: '192.168.1.100', station: 'kitchen', status: 'online' },
     { id: 'printer-2', restaurantId: 'resto-1', name: 'Bar Printer', ipAddress: '192.168.1.101', station: 'bar', status: 'online' },
-    { id: 'printer-3', restaurantId: 'resto-1', name: 'Dessert Station', ipAddress: '192.168.1.102', station: 'dessert', status: 'offline' },
     { id: 'printer-4', restaurantId: 'resto-1', name: 'Cashier Receipt Printer', ipAddress: '192.168.1.103', station: 'cashier', status: 'online' },
     // Restaurant 2
     { id: 'printer-p1', restaurantId: 'resto-2', name: 'Pizza Kitchen', ipAddress: '192.168.2.100', station: 'kitchen', status: 'online' },

@@ -19,13 +19,13 @@ import { useToast } from '@/hooks/use-toast';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
 import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp, orderBy, limit } from 'firebase/firestore';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -43,7 +43,7 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
     accepted: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
     preparing: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
     ready: { text: "Ready for Pickup", icon: <UtensilsCrossed className="h-5 w-5" /> },
-    completed: { text: "Completed", icon: <Info className="h-5 w-5" /> },
+    completed: { text: "Completed", icon: <CheckCircle className="h-5 w-5" /> },
     cancelled: { text: "Cancelled", icon: <Info className="h-5 w-5" /> },
 }
 
@@ -59,6 +59,14 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const { toast } = useToast();
 
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
+  
+  const startNewOrder = useCallback(() => {
+    setActiveOrder(null);
+    setCart([]);
+    setPax(1);
+    setOrderType('dine-in');
+    setScreen('setup');
+  }, []);
 
   useEffect(() => {
     const fetchMenu = async () => {
@@ -92,47 +100,54 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   }, [restaurant.id, toast]);
 
   useEffect(() => {
-    // Listen for active order for this table
+    if (items.length === 0) return; // Don't run listener until menu items are loaded
+
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
       where('tableId', '==', tableId),
-      where('status', 'in', ['new', 'accepted', 'preparing', 'ready', 'completed', 'cancelled'])
+      orderBy('createdAt', 'desc')
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      if (!snapshot.empty) {
-        const orderDoc = snapshot.docs[0];
-        const orderData = { ...orderDoc.data(), id: orderDoc.id, createdAt: firebaseToDate(orderDoc.data().createdAt) } as Order;
-        
-        if (orderData.status === 'completed' || orderData.status === 'cancelled') {
-             // If the order is finished, we want to allow a new order.
-             // We show the final status, but provide a button to start over.
-            setActiveOrder(orderData);
-            setScreen('status');
-        } else {
-            // This is an active, ongoing order.
-            setActiveOrder(orderData);
-            const cartItemsFromOrder: CartItem[] = orderData.items.map(item => {
-                const menuItem = items.find(mi => mi.name === item.name);
-                return { ...menuItem!, ...item };
-            }).filter(Boolean);
-            setCart(cartItemsFromOrder);
-            setPax(orderData.pax);
-            setOrderType(orderData.orderType);
-            setScreen('status');
-        }
-
-      } else {
-        // No active order, reset state for a new one
-        setActiveOrder(null);
-        setScreen(s => s === 'status' ? 'setup' : s); // Only go to setup if we were on status screen
-        setCart([]);
+      if (snapshot.empty) {
+        startNewOrder();
+        return;
       }
+      
+      const latestOrder = {
+        ...snapshot.docs[0].data(),
+        id: snapshot.docs[0].id,
+        createdAt: firebaseToDate(snapshot.docs[0].data().createdAt)
+      } as Order;
+
+      setActiveOrder(latestOrder);
+      setScreen('status');
+
+      const isFinished = latestOrder.status === 'completed' || latestOrder.status === 'cancelled';
+
+      if (!isFinished) {
+          const cartItemsFromOrder: CartItem[] = latestOrder.items.map(item => {
+              const menuItem = items.find(mi => mi.name === item.name);
+              // Ensure menuItem is found before spreading, otherwise it can be undefined
+              return menuItem ? { ...menuItem, ...item } : null;
+          }).filter((item): item is CartItem => item !== null);
+
+          setCart(cartItemsFromOrder);
+          setPax(latestOrder.pax);
+          setOrderType(latestOrder.orderType);
+      } else {
+          // If order is finished, cart should be empty for the next order.
+          setCart([]);
+      }
+    }, (error) => {
+        console.error("Order listener error:", error);
+        toast({ variant: 'destructive', title: 'Error syncing order status.' });
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, items]);
+  }, [restaurant.id, tableId, items, startNewOrder, toast]);
+
 
   const addToCart = (item: MenuItem) => {
     setCart((currentCart) => {
@@ -201,14 +216,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         toast({ variant: 'destructive', title: 'Error placing order.' });
     }
   };
-  
-  const startNewOrder = useCallback(() => {
-    setActiveOrder(null);
-    setCart([]);
-    setPax(1);
-    setOrderType('dine-in');
-    setScreen('setup');
-  }, []);
 
   const renderContent = () => {
     if (loadingMenu) {
@@ -244,7 +251,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 </div>
             );
         case 'status':
-            if (!activeOrder) return null; // Should be handled by useEffect redirecting to setup
+            if (!activeOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
             const isFinished = activeOrder.status === 'completed' || activeOrder.status === 'cancelled';
             return (
                 <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8 text-center">
@@ -396,7 +403,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                             <span>${totalPrice.toFixed(2)}</span>
                         </div>
                         <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder}>
-                            {activeOrder ? 'Update Order' : 'Place Order'}
+                            {activeOrder && !isFinished(activeOrder) ? 'Update Order' : 'Place Order'}
                         </Button>
                     </div>
                 </SheetFooter>
@@ -405,4 +412,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       )}
     </div>
   );
+}
+
+function isFinished(order: Order): boolean {
+    return order.status === 'completed' || order.status === 'cancelled';
 }

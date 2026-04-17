@@ -46,7 +46,7 @@ export interface MenuItem {
   imageUrl: string;
   available: boolean;
   imageHint: string;
-  station: "kitchen" | "bar" | "dessert";
+  station: "kitchen" | "bar";
   consumedItems?: { inventoryItemId: string; quantity: number }[];
 }
 
@@ -66,7 +66,7 @@ export interface OrderItem {
   name: string;
   quantity: number;
   price: number;
-  station: "kitchen" | "bar" | "dessert";
+  station: "kitchen" | "bar";
 }
 
 export interface Order {
@@ -100,7 +100,7 @@ export interface Printer {
   restaurantId: string;
   name: string;
   ipAddress: string;
-  station: "kitchen" | "bar" | "dessert" | "cashier";
+  station: "kitchen" | "bar" | "cashier";
   status: "online" | "offline";
 }
 
