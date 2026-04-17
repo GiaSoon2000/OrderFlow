@@ -51,8 +51,37 @@ async function seedCollection(collectionName: string, data: any[]) {
 
         await batch.commit();
         console.log(`✅ ${collectionName} collection seeded successfully with ${data.length} documents.`);
-    } catch (error) {
-        console.error(`Error seeding ${collectionName}:`, error);
+    } catch (error: any) {
+        console.error(`\n❌ Error seeding ${collectionName}:`);
+        // The raw gRPC error code for NOT_FOUND is 5.
+        // The Firebase JS SDK might wrap this as 'not-found'. We'll check for both.
+        if (error.code === 'not-found' || (error.toString && error.toString().includes('NOT_FOUND'))) {
+            console.error(
+    `This 'NOT_FOUND' error usually means the script can't connect to your Firestore database. Here are the most common reasons:
+
+    1.  **Firestore Database Not Created:** The database might not exist in your Firebase project yet.
+        -   **Solution:** Go to your Firebase Console, navigate to the "Firestore Database" section, and click "Create database".
+        
+    2.  **Incorrect Project ID:** The Project ID in your .env file might be wrong.
+        -   **Solution:** Double-check that NEXT_PUBLIC_FIREBASE_PROJECT_ID in your .env file matches the Project ID in your Firebase project settings.
+
+    3.  **Security Rules:** Your database's security rules might be blocking unauthenticated access from a script.
+        -   **Solution for Development:** When you create your database, choose "Start in test mode". This allows open access for 30 days, which is perfect for seeding. If you've already created it in "production mode", you can temporarily update your Rules tab in Firestore to allow writes:
+        
+            rules_version = '2';
+            service cloud.firestore {
+              match /databases/{database}/documents {
+                match /{document=**} {
+                  // WARNING: Allows all reads and writes. Use for seeding only.
+                  allow read, write: if true; 
+                }
+              }
+            }
+    `
+            );
+        } else {
+            console.error('An unexpected error occurred: ', error);
+        }
         process.exit(1);
     }
 }
