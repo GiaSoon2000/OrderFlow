@@ -22,7 +22,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
 import type { Order, OrderStatus, Printer, Transaction } from "@/lib/types";
-import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
+import { Bot, Eye, XCircle } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -66,7 +66,10 @@ export function OrderBoard() {
   }, [restaurantId, toast]);
 
   useEffect(() => {
-    if (!restaurantId) return;
+    if (!restaurantId) {
+        setLoading(false);
+        return;
+    };
 
     setLoading(true);
     fetchPrinters();
@@ -155,38 +158,6 @@ export function OrderBoard() {
     setIsDetailViewOpen(true);
   };
 
-  const handlePrintReceipt = (order: Order) => {
-    if (!restaurantId) return;
-    const cashierPrinter = printers.find(p => p.station === 'cashier' && p.status === 'online');
-    if (cashierPrinter) {
-        const receiptContent = `Order: #${order.id.slice(-6)}
-Table: ${order.tableId.replace('-', ' ')} (${order.pax} pax)
-Type: ${order.orderType}
-Time: ${order.createdAt.toLocaleTimeString()}
---------------------------------
-${order.items.map(i => `${i.quantity}x ${i.name}`.padEnd(20) + `$${(i.quantity * i.price).toFixed(2)}`).join('\n')}
---------------------------------
-Total: $${order.totalAmount.toFixed(2)}`;
-
-        toast({
-            title: `Printing Receipt to ${cashierPrinter.name}`,
-            description: (
-                <pre className="mt-2 w-[340px] rounded-md bg-slate-950 p-4">
-                    <code className="text-white text-xs whitespace-pre-wrap">
-                        {receiptContent}
-                    </code>
-                </pre>
-            )
-        })
-    } else {
-        toast({
-            variant: 'destructive',
-            title: 'No Cashier Printer Online',
-            description: 'Please configure and connect a cashier printer.'
-        })
-    }
-  };
-
   if (loading) {
       return (
         <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
@@ -250,18 +221,27 @@ Total: $${order.totalAmount.toFixed(2)}`;
                         <Button size="sm" variant="outline" className="w-full" onClick={() => handleViewDetails(order)}>
                             <Eye className="mr-2 h-4 w-4" /> Details
                         </Button>
-                        <Button size="sm" variant="outline" className="w-full" onClick={() => handlePrintReceipt(order)}>
-                            <PrinterIcon className="mr-2 h-4 w-4" /> Receipt
-                        </Button>
                       </div>
-                      {statusMap[status].next && (
-                        <Button
-                          className="w-full mt-2"
-                          onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
-                        >
-                          Mark as {statusMap[statusMap[status].next!].title}
-                        </Button>
-                      )}
+                      <div className="flex w-full items-center gap-2 mt-2">
+                        {order.status === 'new' && (
+                            <Button
+                                variant="destructive"
+                                className="w-full"
+                                onClick={() => handleUpdateStatus(order, 'cancelled')}
+                            >
+                                <XCircle className="mr-2 h-4 w-4" />
+                                Reject
+                            </Button>
+                        )}
+                        {statusMap[status].next && (
+                            <Button
+                            className="w-full"
+                            onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
+                            >
+                            {order.status === 'new' ? 'Accept' : `Mark as ${statusMap[statusMap[status].next!].title}`}
+                            </Button>
+                        )}
+                      </div>
                     </CardContent>
                   </Card>
                 ))}
