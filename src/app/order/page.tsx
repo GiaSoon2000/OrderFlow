@@ -1,7 +1,14 @@
+
 import { restaurants, menus, menuCategories, menuItems } from '@/lib/data';
 import { OrderUI } from './components/order-ui';
 
 // This is a server component to fetch data
+// NOTE: For a production app that has fully migrated to Firestore, this data fetching
+// would also happen via the Firebase Admin SDK here on the server.
+// However, to keep the changes client-focused and avoid setting up Admin SDK,
+// we will continue to use the static data files to find the restaurant,
+// and the client component `OrderUI` will fetch the dynamic menu from Firestore.
+
 export default function OrderPage({
   searchParams,
 }: {
@@ -17,25 +24,22 @@ export default function OrderPage({
     );
   }
 
+  // Find the base restaurant info from static data
   const restaurant = restaurants.find((r) => r.id === restaurantId);
-  const menu = menus.find((m) => m.restaurantId === restaurantId);
   
-  if (!restaurant || !menu) {
+  if (!restaurant) {
     return (
       <div className="flex h-screen w-full items-center justify-center">
         <p className="text-destructive">Restaurant not found.</p>
       </div>
     );
   }
-
-  const categories = menuCategories.filter((c) => c.menuId === menu.id);
-  const items = menuItems.filter((i) => categories.map(c => c.id).includes(i.categoryId));
-
+  
+  // The OrderUI component will now be responsible for fetching its own menu data from Firestore.
+  // We pass the restaurant and tableId to it.
   return (
     <OrderUI 
         restaurant={restaurant} 
-        categories={categories} 
-        items={items}
         tableId={tableId}
     />
   );

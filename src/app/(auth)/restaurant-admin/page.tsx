@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -21,8 +22,11 @@ import { Badge } from "@/components/ui/badge";
 import { DollarSign, ListOrdered, Users } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { Order } from "@/lib/types";
-import { format } from "date-fns";
+import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
+import { db } from "@/lib/firebase";
+import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
+import { firebaseToDate } from "@/lib/utils";
 
 interface TopSellingItem {
   name: string;
@@ -41,42 +45,59 @@ export default function RestaurantAdminDashboard() {
 
   useEffect(() => {
     if (user?.restaurantId) {
-      const allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-        ...o,
-        createdAt: new Date(o.createdAt),
-      }));
+      const fetchData = async () => {
+        try {
+          const ordersQuery = query(
+            collection(db, 'orders'), 
+            where('restaurantId', '==', user.restaurantId)
+          );
+          const querySnapshot = await getDocs(ordersQuery);
+          const restaurantOrders = querySnapshot.docs.map(doc => ({
+            ...doc.data(),
+            id: doc.id,
+            createdAt: firebaseToDate(doc.data().createdAt)
+          })) as Order[];
+          
+          const today = startOfToday();
+          const todaysFilteredOrders = restaurantOrders.filter(o => o.createdAt >= today);
+          
+          const revenue = todaysFilteredOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+          const orderCount = todaysFilteredOrders.length;
 
-      const restaurantOrders = allOrders.filter(o => o.restaurantId === user.restaurantId);
+          setTodaysRevenue(revenue);
+          setTodaysOrders(orderCount);
+          setAvgOrderValue(orderCount > 0 ? revenue / orderCount : 0);
+          setNewOrderCount(restaurantOrders.filter(o => o.status === 'new').length);
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+          const recentOrdersQuery = query(
+            collection(db, 'orders'),
+            where('restaurantId', '==', user.restaurantId),
+            orderBy('createdAt', 'desc'),
+            limit(5)
+          );
+          const recentOrdersSnapshot = await getDocs(recentOrdersQuery);
+          setRecentOrders(recentOrdersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]);
 
-      const todaysFilteredOrders = restaurantOrders.filter(o => o.createdAt >= today);
-      
-      const revenue = todaysFilteredOrders.reduce((sum, order) => sum + order.totalAmount, 0);
-      const orderCount = todaysFilteredOrders.length;
+          const itemCounts: { [key: string]: number } = {};
+          todaysFilteredOrders.forEach(order => {
+            order.items.forEach(item => {
+              itemCounts[item.name] = (itemCounts[item.name] || 0) + item.quantity;
+            });
+          });
 
-      setTodaysRevenue(revenue);
-      setTodaysOrders(orderCount);
-      setAvgOrderValue(orderCount > 0 ? revenue / orderCount : 0);
-      setNewOrderCount(restaurantOrders.filter(o => o.status === 'new').length);
+          const topItems = Object.entries(itemCounts)
+            .map(([name, total]) => ({ name, total }))
+            .sort((a, b) => b.total - a.total)
+            .slice(0, 5);
 
-      setRecentOrders(restaurantOrders.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 5));
-
-      const itemCounts: { [key: string]: number } = {};
-      todaysFilteredOrders.forEach(order => {
-        order.items.forEach(item => {
-          itemCounts[item.name] = (itemCounts[item.name] || 0) + item.quantity;
-        });
-      });
-
-      const topItems = Object.entries(itemCounts)
-        .map(([name, total]) => ({ name, total }))
-        .sort((a, b) => b.total - a.total)
-        .slice(0, 5);
-
-      setTopSellingItems(topItems);
-      setLoading(false);
+          setTopSellingItems(topItems);
+        } catch (error) {
+          console.error("Failed to fetch dashboard data:", error);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchData();
     } else if (!authLoading) {
       setLoading(false);
     }

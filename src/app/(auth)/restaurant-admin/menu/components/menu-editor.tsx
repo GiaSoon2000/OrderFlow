@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import {
   Accordion,
@@ -26,10 +26,11 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { PlusCircle, Edit, Sparkles, Loader2 } from 'lucide-react';
-import { menuCategories as initialCategories, menuItems as initialItems, menus } from '@/lib/data';
 import type { MenuCategory, MenuItem } from '@/lib/types';
 import { generateMenuItemDescription } from '@/ai/flows/menu-item-description-generator';
 import { useAuth } from '@/components/auth/auth-provider';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, addDoc, updateDoc, doc } from 'firebase/firestore';
 
 export function MenuEditor() {
     const { user } = useAuth();
@@ -38,41 +39,51 @@ export function MenuEditor() {
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [currentItem, setCurrentItem] = useState<MenuItem | null>(null);
     const [isGenerating, setIsGenerating] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [itemNameForGen, setItemNameForGen] = useState('');
     const [itemDescForGen, setItemDescForGen] = useState('');
     const { toast } = useToast();
 
-    useEffect(() => {
-        if (user?.restaurantId) {
-            const menu = menus.find(m => m.restaurantId === user.restaurantId);
-            const menuId = menu?.id || '';
-            const restaurantCategories = initialCategories.filter(c => c.menuId === menuId);
-            setCategories(restaurantCategories);
-            
-            const categoryIds = restaurantCategories.map(c => c.id);
-            try {
-                const storageKey = `menu_items_${user.restaurantId}`;
-                const storedItems: MenuItem[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
-                if (storedItems.length > 0) {
-                    setItems(storedItems);
-                } else {
-                    const restaurantItems = initialItems.filter(i => categoryIds.includes(i.categoryId));
-                    setItems(restaurantItems);
-                    localStorage.setItem(storageKey, JSON.stringify(restaurantItems));
-                }
-            } catch (e) {
-                console.error("Failed to load menu items from local storage", e);
-                const restaurantItems = initialItems.filter(i => categoryIds.includes(i.categoryId));
-                setItems(restaurantItems);
+    const fetchData = useCallback(async () => {
+        if (!user?.restaurantId) return;
+        setLoading(true);
+        try {
+            // 1. Find menu for restaurant
+            const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', user.restaurantId));
+            const menuSnapshot = await getDocs(menuQuery);
+            if (menuSnapshot.empty) {
+                console.warn("No menu found for this restaurant");
+                setLoading(false);
+                return;
             }
-        }
-    }, [user]);
+            const menu = { ...menuSnapshot.docs[0].data(), id: menuSnapshot.docs[0].id };
+            
+            // 2. Fetch categories for that menu
+            const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menu.id));
+            const catSnapshot = await getDocs(catQuery);
+            const fetchedCategories = catSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuCategory[];
+            setCategories(fetchedCategories);
 
-    const updateLocalStorage = (data: MenuItem[]) => {
-        if (user?.restaurantId) {
-            localStorage.setItem(`menu_items_${user.restaurantId}`, JSON.stringify(data));
+            const categoryIds = fetchedCategories.map(c => c.id);
+
+            // 3. Fetch items for those categories
+            if (categoryIds.length > 0) {
+                const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', categoryIds));
+                const itemsSnapshot = await getDocs(itemsQuery);
+                const fetchedItems = itemsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuItem[];
+                setItems(fetchedItems);
+            }
+        } catch (e) {
+            console.error("Failed to load menu from Firestore:", e);
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not load menu.' });
+        } finally {
+            setLoading(false);
         }
-    };
+    }, [user?.restaurantId, toast]);
+
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
 
     const handleEdit = (item: MenuItem) => {
         setCurrentItem(item);
@@ -90,7 +101,7 @@ export function MenuEditor() {
         setIsFormOpen(true);
     };
 
-    const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         const name = formData.get("name") as string;
@@ -98,15 +109,16 @@ export function MenuEditor() {
         const price = parseFloat(formData.get("price") as string);
         const available = formData.get("available") === 'on';
 
-        if (currentItem) {
-            let updatedItems;
+        if (!currentItem) return;
+
+        try {
             if (currentItem.id) { // Edit
-                updatedItems = items.map(i => i.id === currentItem.id ? { ...i, name, description, price, available } : i);
+                const itemRef = doc(db, 'menuItems', currentItem.id);
+                await updateDoc(itemRef, { name, description, price, available });
                 toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
             } else { // Create
-                const newItem: MenuItem = { 
+                const newItemData = { 
                     ...currentItem, 
-                    id: `item-${Date.now()}`, 
                     name, 
                     description, 
                     price, 
@@ -114,12 +126,16 @@ export function MenuEditor() {
                     imageUrl: 'https://picsum.photos/seed/newitem/600/400',
                     imageHint: 'food'
                 };
-                updatedItems = [...items, newItem];
+                delete (newItemData as any).id;
+                await addDoc(collection(db, 'menuItems'), newItemData);
                 toast({ title: "Item Created", description: `Successfully created ${name}.` });
             }
-            setItems(updatedItems);
-            updateLocalStorage(updatedItems);
+            fetchData();
+        } catch (error) {
+            console.error("Error saving menu item:", error);
+            toast({ variant: 'destructive', title: 'Database Error' });
         }
+        
         setIsFormOpen(false);
         setCurrentItem(null);
     };
@@ -134,7 +150,10 @@ export function MenuEditor() {
             const result = await generateMenuItemDescription({ name: itemNameForGen, characteristics: itemDescForGen });
             const form = document.getElementById('menu-item-form') as HTMLFormElement;
             if (form) {
-                (form.elements.namedItem('description') as HTMLTextAreaElement).value = result.description;
+                const descEl = form.elements.namedItem('description') as HTMLTextAreaElement;
+                descEl.value = result.description;
+                // Manually update the state for the AI characteristics
+                setItemDescForGen(result.description);
             }
         } catch (error) {
             toast({ variant: 'destructive', title: 'AI Error', description: 'Failed to generate description.' });
@@ -143,7 +162,7 @@ export function MenuEditor() {
         }
     };
 
-  if (!user) return <p>Loading menu...</p>;
+  if (loading || !user) return <p>Loading menu...</p>;
 
   return (
     <>
@@ -224,7 +243,7 @@ export function MenuEditor() {
               </div>
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="available" className="text-right">Available</Label>
-                <Switch id="available" name="available" defaultChecked={currentItem?.available} />
+                <Switch id="available" name="available" defaultChecked={currentItem?.available ?? true} />
               </div>
             </div>
             <DialogFooter>

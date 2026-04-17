@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -20,12 +21,14 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
-import type { Order, OrderStatus } from "@/lib/types";
-import { orders as initialOrders, printers as allPrinters } from "@/lib/data";
+import type { Order, OrderStatus, Printer } from "@/lib/types";
 import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
+import { db } from "@/lib/firebase";
+import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, orderBy } from "firebase/firestore";
+import { firebaseToDate } from "@/lib/utils";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
 
@@ -41,72 +44,50 @@ const statusMap: Record<OrderStatus, { next?: OrderStatus; title: string }> = {
 export function OrderBoard() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [printers, setPrinters] = useState<Printer[]>([]);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
 
-  const loadOrders = () => {
-    if (!restaurantId) return;
-    try {
-        let storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-            ...o,
-            createdAt: new Date(o.createdAt),
-        }));
-
-        // In a real app, you'd fetch from a DB. Here we merge with initial data for demo purposes.
-        const storedOrderIds = new Set(storedOrders.map(o => o.id));
-        const missingInitialOrders = initialOrders.filter(o => !storedOrderIds.has(o.id));
-        if (missingInitialOrders.length > 0) {
-            storedOrders = [...storedOrders, ...missingInitialOrders];
-            localStorage.setItem('orders', JSON.stringify(storedOrders));
-        }
-
-        setOrders(storedOrders.filter(o => o.restaurantId === restaurantId));
-    } catch (e) {
-        console.error("Could not sync orders from local storage.", e);
-        setOrders(initialOrders.filter(o => o.restaurantId === restaurantId));
-    }
-  };
-
   useEffect(() => {
-    if (restaurantId) {
-      loadOrders();
-      window.addEventListener('storage', loadOrders);
-      
-      const interval = setInterval(() => {
-          if (!restaurantId) return;
-          // This is just for demo to simulate new orders coming in.
-          // In a real-world scenario, you would use WebSockets.
-          const allLocalStorageOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-          if (!allLocalStorageOrders.find((o: Order) => o.tableId === 'table-simulation' && o.status === 'new' && o.restaurantId === restaurantId)) {
-              const newOrder: Order = {
-                  id: `order-${Date.now()}`,
-                  restaurantId: restaurantId,
-                  tableId: 'table-simulation',
-                  items: [{ name: 'Classic Burger', quantity: 1, price: 12.99, station: 'kitchen' }],
-                  totalAmount: 12.99,
-                  status: 'new',
-                  paymentStatus: 'paid',
-                  createdAt: new Date(),
-                  pax: 1,
-                  orderType: 'dine-in',
-              };
+    if (!restaurantId) return;
 
-              const currentOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-              localStorage.setItem('orders', JSON.stringify([newOrder, ...currentOrders]));
-              window.dispatchEvent(new Event('storage'));
-          }
-      }, 30000);
+    setLoading(true);
+    // Fetch printers once
+    const fetchPrinters = async () => {
+        const printerQuery = query(collection(db, "printers"), where("restaurantId", "==", restaurantId));
+        const querySnapshot = await getDocs(printerQuery);
+        setPrinters(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[]);
+    };
+    fetchPrinters();
 
-      return () => {
-          window.removeEventListener('storage', loadOrders);
-          clearInterval(interval);
-      };
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restaurantId]);
+    // Listen for real-time order updates
+    const q = query(
+        collection(db, "orders"), 
+        where("restaurantId", "==", restaurantId),
+        where("status", "in", ["new", "accepted", "preparing", "ready", "cancelled"]),
+        orderBy("createdAt", "desc")
+    );
+    
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const fetchedOrders = querySnapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id,
+        createdAt: firebaseToDate(doc.data().createdAt),
+      })) as Order[];
+      setOrders(fetchedOrders);
+      setLoading(false);
+    }, (error) => {
+      console.error("Error fetching real-time orders:", error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not load live orders.' });
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [restaurantId, toast]);
 
   const simulateStationPrinting = (order: Order) => {
     if (!restaurantId) return;
@@ -118,7 +99,7 @@ export function OrderBoard() {
     }, {} as Record<string, string[]>);
 
     Object.entries(stationItems).forEach(([station, items]) => {
-        const stationPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === station && p.status === 'online');
+        const stationPrinter = printers.find(p => p.station === station && p.status === 'online');
         if (stationPrinter) {
             toast({
                 title: `Printing to ${stationPrinter.name} (${station})`,
@@ -134,26 +115,16 @@ export function OrderBoard() {
     });
   };
 
-  const handleUpdateStatus = (orderId: string, newStatus: OrderStatus) => {
+  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
-        let allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({ ...o, createdAt: new Date(o.createdAt) }));
-        let orderToPrint: Order | undefined;
-
-        allOrders = allOrders.map(order => {
-            if (order.id === orderId) {
-                if (newStatus === 'accepted') orderToPrint = order;
-                return { ...order, status: newStatus };
-            }
-            return order;
-        });
-
-        localStorage.setItem('orders', JSON.stringify(allOrders));
-        window.dispatchEvent(new Event('storage'));
-        // loadOrders(); // This is called by the storage event listener
-
-        if (orderToPrint) {
-            simulateStationPrinting(orderToPrint);
+        const orderRef = doc(db, 'orders', orderId);
+        await updateDoc(orderRef, { status: newStatus });
+        
+        if (newStatus === 'accepted') {
+            const orderToPrint = orders.find(o => o.id === orderId);
+            if (orderToPrint) simulateStationPrinting(orderToPrint);
         }
+        // No need to call loadOrders, onSnapshot will handle the update
     } catch (e) {
         console.error("Failed to update status", e);
         toast({ variant: 'destructive', title: "Error updating order status" });
@@ -167,7 +138,7 @@ export function OrderBoard() {
 
   const handlePrintReceipt = (order: Order) => {
     if (!restaurantId) return;
-    const cashierPrinter = allPrinters.find(p => p.restaurantId === restaurantId && p.station === 'cashier' && p.status === 'online');
+    const cashierPrinter = printers.find(p => p.station === 'cashier' && p.status === 'online');
     if (cashierPrinter) {
         const receiptContent = `Order: #${order.id.slice(-6)}
 Table: ${order.tableId.replace('-', ' ')} (${order.pax} pax)
@@ -197,7 +168,7 @@ Total: $${order.totalAmount.toFixed(2)}`;
     }
   };
 
-  if (!restaurantId) {
+  if (loading) {
       return <p>Loading orders...</p>
   }
 

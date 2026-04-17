@@ -6,10 +6,12 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building, DollarSign, ListOrdered, Users } from "lucide-react";
 import { Skeleton } from '@/components/ui/skeleton';
-import { countries as initialCountries, restaurants as initialRestaurants } from '@/lib/data';
 import type { Country, Order, Restaurant } from '@/lib/types';
 import { RestaurantTable } from './components/restaurant-table';
 import { subDays, startOfDay } from 'date-fns';
+import { db } from '@/lib/firebase';
+import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
+import { firebaseToDate } from '@/lib/utils';
 
 interface CountryStats {
   revenue: number;
@@ -35,61 +37,64 @@ export default function CountryAdminDashboard() {
 
   useEffect(() => {
     if (user && user.countryId) {
-      let allCountries: Country[];
-      try {
-        const stored = localStorage.getItem('countries');
-        allCountries = stored ? JSON.parse(stored) : initialCountries;
-      } catch(e) { allCountries = initialCountries; }
+      const fetchData = async () => {
+        try {
+          // Fetch country
+          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", user.countryId));
+          const countrySnapshot = await getDocs(countryQuery);
+          const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
+          setCountry(currentCountry);
 
-      let allRestaurants: Restaurant[];
-      try {
-        const stored = localStorage.getItem('restaurants');
-        allRestaurants = stored ? JSON.parse(stored) : initialRestaurants;
-      } catch(e) { allRestaurants = initialRestaurants; }
+          if (currentCountry) {
+            // Fetch restaurants in the country
+            const restaurantsQuery = query(collection(db, "restaurants"), where("countryId", "==", currentCountry.id));
+            const restaurantsSnapshot = await getDocs(restaurantsQuery);
+            const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
+            setRestaurants(countryRestaurants);
 
+            const restaurantIds = countryRestaurants.map(r => r.id);
+            if (restaurantIds.length === 0) {
+              setStats({ revenue: 0, orders: 0, restaurantCount: 0, newCustomers: 0, revenueChange: 0, ordersChange: 0 });
+              setLoading(false);
+              return;
+            }
 
-      const currentCountry = allCountries.find(c => c.id === user.countryId);
-      setCountry(currentCountry || null);
+            // Fetch orders for those restaurants
+            const ordersQuery = query(collection(db, "orders"), where("restaurantId", "in", restaurantIds));
+            const ordersSnapshot = await getDocs(ordersQuery);
+            const currentCountryOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+            setCountryOrders(currentCountryOrders);
+            
+            // Calculate stats for the last 30 days
+            const today = startOfDay(new Date());
+            const last30DaysStart = subDays(today, 30);
+            const prev30DaysStart = subDays(today, 60);
 
-      if (currentCountry) {
-        const countryRestaurants = allRestaurants.filter(r => r.countryId === currentCountry.id);
-        setRestaurants(countryRestaurants);
+            const last30DaysOrders = currentCountryOrders.filter(o => o.createdAt >= last30DaysStart);
+            const prev30DaysOrders = currentCountryOrders.filter(o => o.createdAt >= prev30DaysStart && o.createdAt < last30DaysStart);
 
-        const restaurantIds = countryRestaurants.map(r => r.id);
-        
-        // Use localStorage to get most up-to-date orders
-        const allLocalOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-            ...o,
-            createdAt: new Date(o.createdAt),
-        }));
-
-        const currentCountryOrders = allLocalOrders.filter((o: any) => restaurantIds.includes(o.restaurantId));
-        setCountryOrders(currentCountryOrders);
-        
-        // Calculate stats for the last 30 days
-        const today = startOfDay(new Date());
-        const last30DaysStart = subDays(today, 30);
-        const prev30DaysStart = subDays(today, 60);
-
-        const last30DaysOrders = currentCountryOrders.filter((o: any) => o.createdAt >= last30DaysStart);
-        const prev30DaysOrders = currentCountryOrders.filter((o: any) => o.createdAt >= prev30DaysStart && o.createdAt < last30DaysStart);
-
-        const last30DaysRevenue = last30DaysOrders.reduce((sum: number, order: any) => sum + order.totalAmount, 0);
-        const last30DaysOrderCount = last30DaysOrders.length;
-        
-        const prev30DaysRevenue = prev30DaysOrders.reduce((sum: number, order: any) => sum + order.totalAmount, 0);
-        const prev30DaysOrderCount = prev30DaysOrders.length;
-        
-        setStats({
-          revenue: last30DaysRevenue,
-          orders: last30DaysOrderCount,
-          restaurantCount: countryRestaurants.length,
-          newCustomers: 573, // Keep static as in original
-          revenueChange: calculatePercentageChange(last30DaysRevenue, prev30DaysRevenue),
-          ordersChange: calculatePercentageChange(last30DaysOrderCount, prev30DaysOrderCount),
-        });
-      }
-      setLoading(false);
+            const last30DaysRevenue = last30DaysOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+            const last30DaysOrderCount = last30DaysOrders.length;
+            
+            const prev30DaysRevenue = prev30DaysOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+            const prev30DaysOrderCount = prev30DaysOrders.length;
+            
+            setStats({
+              revenue: last30DaysRevenue,
+              orders: last30DaysOrderCount,
+              restaurantCount: countryRestaurants.length,
+              newCustomers: 573, // Keep static as in original
+              revenueChange: calculatePercentageChange(last30DaysRevenue, prev30DaysRevenue),
+              ordersChange: calculatePercentageChange(last30DaysOrderCount, prev30DaysOrderCount),
+            });
+          }
+        } catch (error) {
+            console.error("Error fetching country dashboard data:", error);
+        } finally {
+            setLoading(false);
+        }
+      };
+      fetchData();
     } else if (!authLoading) {
         setLoading(false);
     }
@@ -120,7 +125,7 @@ export default function CountryAdminDashboard() {
   }
 
   if (!country || !stats) {
-    return <div>Could not load country data for your user.</div>
+    return <div>Could not load country data for your user. Ensure your user is assigned to a country.</div>
   }
 
   return (

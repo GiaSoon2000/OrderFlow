@@ -5,13 +5,11 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Globe, Building, DollarSign, ListOrdered } from "lucide-react";
 import { CountryTable } from "./components/country-table";
-import {
-  countries as initialCountries,
-  restaurants as initialRestaurants,
-  orders as initialOrders,
-} from "@/lib/data";
 import type { Order, Country, Restaurant } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
+import { db } from "@/lib/firebase";
+import { collection, getDocs } from "firebase/firestore";
+import { firebaseToDate } from "@/lib/utils";
 
 interface WorldStats {
   totalRevenue: number;
@@ -27,51 +25,45 @@ export default function WorldAdminDashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const allOrders: Order[] = JSON.parse(
-      localStorage.getItem("orders") || JSON.stringify(initialOrders)
-    ).map((o: any) => ({ ...o, createdAt: new Date(o.createdAt) }));
+    const fetchData = async () => {
+      try {
+        const [ordersSnapshot, countriesSnapshot, restaurantsSnapshot] = await Promise.all([
+          getDocs(collection(db, "orders")),
+          getDocs(collection(db, "countries")),
+          getDocs(collection(db, "restaurants")),
+        ]);
 
-    let allCountries: Country[];
-    try {
-      const storedCountries = localStorage.getItem("countries");
-      allCountries = storedCountries
-        ? JSON.parse(storedCountries)
-        : initialCountries;
-    } catch (e) {
-      allCountries = initialCountries;
-    }
+        const allOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+        const allCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
+        const allRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
 
-    let allRestaurants: Restaurant[];
-    try {
-      const storedRestaurants = localStorage.getItem("restaurants");
-      allRestaurants = storedRestaurants
-        ? JSON.parse(storedRestaurants)
-        : initialRestaurants;
-    } catch (e) {
-      allRestaurants = initialRestaurants;
-    }
+        const totalRevenue = allOrders.reduce(
+          (sum, order) => sum + order.totalAmount,
+          0
+        );
+        const totalOrders = allOrders.length;
+        const activeCountries = allCountries.filter(
+          (c) => c.status === "active"
+        ).length;
+        const activeRestaurants = allRestaurants.filter(
+          (r) => r.status === "active"
+        ).length;
 
-    const totalRevenue = allOrders.reduce(
-      (sum, order) => sum + order.totalAmount,
-      0
-    );
-    const totalOrders = allOrders.length;
-    const activeCountries = allCountries.filter(
-      (c) => c.status === "active"
-    ).length;
-    const activeRestaurants = allRestaurants.filter(
-      (r) => r.status === "active"
-    ).length;
-
-    setStats({
-      totalRevenue,
-      totalOrders,
-      activeCountries,
-      totalCountries: allCountries.length,
-      activeRestaurants,
-      totalRestaurants: allRestaurants.length,
-    });
-    setLoading(false);
+        setStats({
+          totalRevenue,
+          totalOrders,
+          activeCountries,
+          totalCountries: allCountries.length,
+          activeRestaurants,
+          totalRestaurants: allRestaurants.length,
+        });
+      } catch (error) {
+        console.error("Error fetching world data:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
   }, []);
 
   if (loading || !stats) {

@@ -40,8 +40,10 @@ import { useToast } from "@/hooks/use-toast";
 import type { User, Restaurant } from "@/lib/types";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Badge } from "@/components/ui/badge";
+import { db } from "@/lib/firebase";
+import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
 
-export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: User[], restaurants: Restaurant[] }) {
+export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { initialAdmins: User[], restaurants: Restaurant[], onAdminChange: () => void }) {
   const { user: countryAdmin } = useAuth();
   const [admins, setAdmins] = React.useState<User[]>(initialAdmins);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
@@ -51,10 +53,6 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
   React.useEffect(() => {
     setAdmins(initialAdmins);
   }, [initialAdmins]);
-
-  const updateGlobalUsers = (updatedUserList: User[]) => {
-    localStorage.setItem('users', JSON.stringify(updatedUserList));
-  };
 
   const getRestaurantName = (restaurantId?: string) => {
     return restaurants.find(r => r.id === restaurantId)?.name || 'N/A';
@@ -70,18 +68,18 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
     setIsFormOpen(true);
   };
   
-  const handleDelete = (user: User) => {
-    setAdmins(admins.filter(a => a.id !== user.id));
-    
+  const handleDelete = async (userToDelete: User) => {
     try {
-        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
-        updateGlobalUsers(allUsers.filter(u => u.id !== user.id));
-    } catch(e) { console.error(e); }
-
-    toast({ title: "Admin Deleted", description: `Successfully removed ${user.email}.` });
+        await deleteDoc(doc(db, "users", userToDelete.id));
+        toast({ title: "Admin Deleted", description: `Successfully removed ${userToDelete.email}.` });
+        onAdminChange();
+    } catch(e) { 
+        console.error("Error deleting user:", e); 
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not delete admin.' });
+    }
   };
 
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!countryAdmin?.countryId) return;
 
@@ -89,35 +87,33 @@ export function AdminUserTable({ initialAdmins, restaurants }: { initialAdmins: 
     const email = formData.get("email") as string;
     const restaurantId = formData.get("restaurantId") as string;
 
-    if (currentUser) {
-      // Edit
-      setAdmins(admins.map(u => u.id === currentUser.id ? { ...u, email, restaurantId } : u));
-      
-      try {
-        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
-        const updatedAllUsers = allUsers.map(u => u.id === currentUser.id ? { ...u, email, restaurantId, role: 'RestaurantAdmin', countryId: countryAdmin.countryId } : u);
-        updateGlobalUsers(updatedAllUsers);
-      } catch(e) { console.error(e); }
-
-      toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
-    } else {
-      // Create
-      const newUser: User = { 
-        id: `user-${Date.now()}`,
-        email,
-        role: 'RestaurantAdmin',
-        restaurantId,
-        countryId: countryAdmin.countryId
-      };
-      setAdmins([...admins, newUser]);
-
-      try {
-        const allUsers: User[] = JSON.parse(localStorage.getItem('users') || '[]');
-        updateGlobalUsers([...allUsers, newUser]);
-      } catch(e) { console.error(e); }
-
-      toast({ title: "Admin Created", description: `Successfully created ${email}.` });
+    if (!email || !restaurantId) {
+        toast({ variant: 'destructive', title: 'Error', description: 'All fields are required.' });
+        return;
     }
+
+    try {
+        if (currentUser) {
+            // Edit
+            const userRef = doc(db, "users", currentUser.id);
+            await updateDoc(userRef, { email, restaurantId });
+            toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
+        } else {
+            // Create a new user. Note: This doesn't handle real authentication, just adds a user document.
+            await addDoc(collection(db, "users"), {
+                email,
+                restaurantId,
+                role: 'RestaurantAdmin',
+                countryId: countryAdmin.countryId
+            });
+            toast({ title: "Admin Created", description: `Successfully created ${email}. Note: Password setup is not implemented.` });
+        }
+        onAdminChange();
+    } catch(e) { 
+        console.error("Error saving admin:", e);
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not save admin details.' });
+    }
+    
     setIsFormOpen(false);
     setCurrentUser(null);
   };

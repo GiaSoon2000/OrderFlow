@@ -22,13 +22,13 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp, orderBy } from 'firebase/firestore';
 
 interface OrderUIProps {
   restaurant: Restaurant;
-  categories: MenuCategory[];
-  items: MenuItem[];
   tableId: string;
 }
 
@@ -47,71 +47,86 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
     cancelled: { text: "Cancelled", icon: <Info className="h-5 w-5" /> },
 }
 
-export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps) {
+export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('setup');
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [pax, setPax] = useState(1);
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [items, setItems] = useState<MenuItem[]>([]);
+  const [loadingMenu, setLoadingMenu] = useState(true);
   const { toast } = useToast();
 
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
 
-  const getActiveOrderForTable = useCallback(() => {
-    try {
-        const allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({ ...o, createdAt: new Date(o.createdAt)}));
-        const tableOrder = allOrders.find(o => o.restaurantId === restaurant.id && o.tableId === tableId && o.status !== 'completed' && o.status !== 'cancelled');
-        return tableOrder || null;
-    } catch (e) {
-        console.error("Failed to parse orders from localStorage", e);
-        return null;
-    }
-  }, [restaurant.id, tableId]);
+  useEffect(() => {
+    const fetchMenu = async () => {
+      setLoadingMenu(true);
+      try {
+        const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', restaurant.id));
+        const menuSnapshot = await getDocs(menuQuery);
+        if (menuSnapshot.empty) throw new Error("Menu not found");
 
-  const startNewOrder = useCallback(() => {
-    setActiveOrder(null);
-    setCart([]);
-    setPax(1);
-    setOrderType('dine-in');
-    setScreen('setup');
-  }, []);
+        const menuId = menuSnapshot.docs[0].id;
+        const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId), orderBy('sortOrder'));
+        const catSnapshot = await getDocs(catQuery);
+        const fetchedCategories = catSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuCategory[];
+        setCategories(fetchedCategories);
+
+        const catIds = fetchedCategories.map(c => c.id);
+        if (catIds.length > 0) {
+          const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', catIds));
+          const itemsSnapshot = await getDocs(itemsQuery);
+          const fetchedItems = itemsSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuItem[];
+          setItems(fetchedItems);
+        }
+      } catch (error) {
+        console.error("Error fetching menu:", error);
+        toast({ variant: 'destructive', title: 'Could not load menu' });
+      } finally {
+        setLoadingMenu(false);
+      }
+    };
+    fetchMenu();
+  }, [restaurant.id, toast]);
 
   useEffect(() => {
-    const syncStateFromStorage = () => {
-        const orderInStorage = getActiveOrderForTable();
+    // Listen for active order for this table
+    const q = query(
+      collection(db, 'orders'),
+      where('restaurantId', '==', restaurant.id),
+      where('tableId', '==', tableId),
+      where('status', '!=', 'completed'),
+      where('status', '!=', 'cancelled')
+    );
 
-        if (JSON.stringify(orderInStorage) !== JSON.stringify(activeOrder)) {
-            if (orderInStorage) {
-                const cartItems: CartItem[] = orderInStorage.items.map(item => {
-                    const menuItem = items.find(mi => mi.name === item.name);
-                    return { ...menuItem!, ...item };
-                }).filter(Boolean);
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      if (!snapshot.empty) {
+        const orderDoc = snapshot.docs[0];
+        const orderData = { ...orderDoc.data(), id: orderDoc.id, createdAt: firebaseToDate(orderDoc.data().createdAt) } as Order;
+        setActiveOrder(orderData);
+        
+        // Sync cart with the latest items from the order
+        const cartItemsFromOrder: CartItem[] = orderData.items.map(item => {
+            const menuItem = items.find(mi => mi.name === item.name);
+            return { ...menuItem!, ...item };
+        }).filter(Boolean);
+        setCart(cartItemsFromOrder);
 
-                setActiveOrder(orderInStorage);
-                setCart(cartItems);
-                setPax(orderInStorage.pax);
-                setOrderType(orderInStorage.orderType);
-                setScreen('status');
-            } else {
-                // No active order in storage, so reset to start a new one.
-                // This handles the case where an order is completed or cancelled by an admin.
-                startNewOrder();
-            }
-        } else if (orderInStorage && activeOrder?.status !== orderInStorage.status) {
-            // The order object is the same, but the status might have changed.
-            setActiveOrder(orderInStorage);
-            if (screen !== 'status') {
-                setScreen('status');
-            }
-        }
-    };
+        setPax(orderData.pax);
+        setOrderType(orderData.orderType);
+        setScreen('status');
+      } else {
+        // No active order, reset state for a new one
+        setActiveOrder(null);
+        setScreen(s => s === 'status' ? 'setup' : s); // Only go to setup if we were on status screen
+        setCart([]);
+      }
+    });
 
-    syncStateFromStorage(); // Initial sync
-    window.addEventListener('storage', syncStateFromStorage); // Listen for changes from other tabs
-
-    return () => window.removeEventListener('storage', syncStateFromStorage);
-  }, [getActiveOrderForTable, items, startNewOrder, activeOrder, screen]);
-
+    return () => unsubscribe();
+  }, [restaurant.id, tableId, items]);
 
   const addToCart = (item: MenuItem) => {
     setCart((currentCart) => {
@@ -141,54 +156,58 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const handlePlaceOrUpdateOrder = () => {
+  const handlePlaceOrUpdateOrder = async () => {
     if (cart.length === 0) {
         toast({ variant: 'destructive', title: "Your cart is empty!" });
         return;
     }
 
     try {
-        let allOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]');
-        
-        // Defensive check: is the current order in the UI still active in the "DB"?
-        const currentOrderInDb = activeOrder ? allOrders.find(o => o.id === activeOrder.id) : null;
-        const isOrderStillActive = currentOrderInDb && currentOrderInDb.status !== 'completed' && currentOrderInDb.status !== 'cancelled';
+        const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
 
-        if (activeOrder && isOrderStillActive) { // Update existing order (add-on)
-            const updatedOrder: Order = { ...activeOrder, items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })), totalAmount: totalPrice, pax, orderType };
-            allOrders = allOrders.map(o => o.id === activeOrder.id ? updatedOrder : o);
-            setActiveOrder(updatedOrder);
+        if (activeOrder) { // Update existing order (add-on)
+            const orderRef = doc(db, 'orders', activeOrder.id);
+            await updateDoc(orderRef, {
+                items: orderItems,
+                totalAmount: totalPrice,
+                pax,
+                orderType
+            });
             toast({ title: "Order Updated", description: "Your new items have been added." });
         } else { // Create new order
-            const newOrder: Order = {
-                id: `order-${Date.now()}`,
+            const newOrderPayload = {
                 restaurantId: restaurant.id,
                 tableId,
-                items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station })),
+                items: orderItems,
                 totalAmount: totalPrice,
-                status: 'new',
-                paymentStatus: 'paid', // Assume payment is successful
-                createdAt: new Date(),
+                status: 'new' as OrderStatus,
+                paymentStatus: 'paid' as const, // Assume payment is successful
+                createdAt: serverTimestamp(),
                 pax,
                 orderType,
             };
-            allOrders = [newOrder, ...allOrders];
-            setActiveOrder(newOrder);
+            await addDoc(collection(db, 'orders'), newOrderPayload);
             toast({ title: "Order Placed!", description: "Your order has been sent to the kitchen." });
         }
-        
-        localStorage.setItem('orders', JSON.stringify(allOrders));
-        window.dispatchEvent(new Event('storage')); // Notify other tabs
-        
         setScreen('status');
-
     } catch (e) {
-        console.error("Could not save order to local storage.", e);
+        console.error("Could not save order to Firestore.", e);
         toast({ variant: 'destructive', title: 'Error placing order.' });
     }
   };
+  
+  const startNewOrder = useCallback(() => {
+    setActiveOrder(null);
+    setCart([]);
+    setPax(1);
+    setOrderType('dine-in');
+    setScreen('setup');
+  }, []);
 
   const renderContent = () => {
+    if (loadingMenu) {
+        return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>
+    }
     switch(screen) {
         case 'setup':
             return (
@@ -219,7 +238,7 @@ export function OrderUI({ restaurant, categories, items, tableId }: OrderUIProps
                 </div>
             );
         case 'status':
-            if (!activeOrder) return null;
+            if (!activeOrder) return null; // Should be handled by useEffect redirecting to setup
             const isFinished = activeOrder.status === 'completed' || activeOrder.status === 'cancelled';
             return (
                 <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8 text-center">

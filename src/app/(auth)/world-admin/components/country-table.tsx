@@ -43,7 +43,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Country, Restaurant } from "@/lib/types";
-import { countries as initialCountries, restaurants as initialRestaurants } from "@/lib/data";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 
 export function CountryTable() {
   const [countries, setCountries] = React.useState<Country[]>([]);
@@ -51,39 +52,30 @@ export function CountryTable() {
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [currentCountry, setCurrentCountry] = React.useState<Country | null>(null);
+  const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
 
+  const fetchData = React.useCallback(async () => {
+    setLoading(true);
+    try {
+        const countriesSnapshot = await getDocs(collection(db, "countries"));
+        const fetchedCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
+        setCountries(fetchedCountries);
+
+        const restaurantsSnapshot = await getDocs(collection(db, "restaurants"));
+        const fetchedRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
+        setAllRestaurants(fetchedRestaurants);
+    } catch(e) {
+        console.error("Failed to load data from Firestore", e);
+        toast({ variant: "destructive", title: "Error", description: "Could not load data." });
+    } finally {
+        setLoading(false);
+    }
+  }, [toast]);
+
   React.useEffect(() => {
-    try {
-        const storedCountries = localStorage.getItem('countries');
-        if (storedCountries) {
-            setCountries(JSON.parse(storedCountries));
-        } else {
-            setCountries(initialCountries);
-            localStorage.setItem('countries', JSON.stringify(initialCountries));
-        }
-    } catch(e) {
-        console.error("Failed to load countries from local storage", e);
-        setCountries(initialCountries);
-    }
-
-    try {
-        const storedRestaurants = localStorage.getItem('restaurants');
-        if (storedRestaurants) {
-            setAllRestaurants(JSON.parse(storedRestaurants));
-        } else {
-            setAllRestaurants(initialRestaurants);
-            localStorage.setItem('restaurants', JSON.stringify(initialRestaurants));
-        }
-    } catch(e) {
-        console.error("Failed to load restaurants from local storage", e);
-        setAllRestaurants(initialRestaurants);
-    }
-  }, []);
-
-  const updateLocalStorage = (data: Country[]) => {
-    localStorage.setItem('countries', JSON.stringify(data));
-  };
+    fetchData();
+  }, [fetchData]);
 
   const restaurantsPerCountry = React.useMemo(() => {
     const counts: Record<string, number> = {};
@@ -108,37 +100,56 @@ export function CountryTable() {
     setIsAlertOpen(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const status = formData.get("status") === 'on' ? 'active' : 'inactive';
-    let updatedCountries: Country[];
-
-    if (currentCountry) {
-      updatedCountries = countries.map(c => c.id === currentCountry.id ? { ...c, name, status } : c);
-      toast({ title: "Country Updated", description: `Successfully updated ${name}.` });
-    } else {
-      const newCountry: Country = { id: `country-${Date.now()}`, name, status };
-      updatedCountries = [...countries, newCountry];
-      toast({ title: "Country Created", description: `Successfully created ${name}.` });
+    
+    if (!name) {
+      toast({ variant: 'destructive', title: 'Name is required' });
+      return;
     }
-    setCountries(updatedCountries);
-    updateLocalStorage(updatedCountries);
+
+    try {
+      if (currentCountry) {
+        // Update
+        const countryRef = doc(db, "countries", currentCountry.id);
+        await updateDoc(countryRef, { name, status });
+        toast({ title: "Country Updated", description: `Successfully updated ${name}.` });
+      } else {
+        // Create
+        await addDoc(collection(db, "countries"), { name, status });
+        toast({ title: "Country Created", description: `Successfully created ${name}.` });
+      }
+      fetchData(); // Re-fetch data after mutation
+    } catch (error) {
+      console.error("Error saving country:", error);
+      toast({ variant: "destructive", title: "Database Error", description: "Could not save country." });
+    }
+
     setIsFormOpen(false);
     setCurrentCountry(null);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (currentCountry) {
-        const updatedCountries = countries.filter(c => c.id !== currentCountry.id);
-        setCountries(updatedCountries);
-        updateLocalStorage(updatedCountries);
-        toast({ title: "Country Deleted", description: `Successfully deleted ${currentCountry.name}.` });
+        try {
+            await deleteDoc(doc(db, "countries", currentCountry.id));
+            toast({ title: "Country Deleted", description: `Successfully deleted ${currentCountry.name}.` });
+            fetchData();
+        } catch (error) {
+            console.error("Error deleting country:", error);
+            toast({ variant: "destructive", title: "Database Error", description: "Could not delete country." });
+        }
     }
     setIsAlertOpen(false);
     setCurrentCountry(null);
   };
+  
+  if (loading) {
+    return <p>Loading countries...</p>
+  }
 
   return (
     <>
@@ -202,11 +213,11 @@ export function CountryTable() {
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="name" className="text-right">Name</Label>
-                <Input id="name" name="name" defaultValue={currentCountry?.name} className="col-span-3" />
+                <Input id="name" name="name" defaultValue={currentCountry?.name} className="col-span-3" required />
               </div>
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="status" className="text-right">Status</Label>
-                <Switch id="status" name="status" defaultChecked={currentCountry?.status === 'active'} />
+                <Switch id="status" name="status" defaultChecked={currentCountry ? currentCountry.status === 'active' : true} />
               </div>
             </div>
             <DialogFooter>

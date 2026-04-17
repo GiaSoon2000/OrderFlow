@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
-import { countries as initialCountries, restaurants as initialRestaurants } from '@/lib/data';
 import type { Country, Order, Restaurant } from '@/lib/types';
 import { RestaurantTable } from '../components/restaurant-table';
 import { Utensils, BaggageClaim } from 'lucide-react';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, documentId } from 'firebase/firestore';
+import { firebaseToDate } from '@/lib/utils';
 
 interface OrderTypeStats {
     dineInCount: number;
@@ -26,46 +28,47 @@ export default function CountryRestaurantsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (user && user.countryId) {
-      let allCountries: Country[];
-      try {
-        const stored = localStorage.getItem('countries');
-        allCountries = stored ? JSON.parse(stored) : initialCountries;
-      } catch(e) { allCountries = initialCountries; }
+    if (user?.countryId) {
+      const fetchData = async () => {
+        setLoading(true);
+        try {
+          const countryQuery = query(collection(db, 'countries'), where(documentId(), '==', user.countryId));
+          const countrySnapshot = await getDocs(countryQuery);
+          const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
+          setCountry(currentCountry);
 
-      let allRestaurants: Restaurant[];
-      try {
-        const stored = localStorage.getItem('restaurants');
-        allRestaurants = stored ? JSON.parse(stored) : initialRestaurants;
-      } catch(e) { allRestaurants = initialRestaurants; }
+          if (currentCountry) {
+            const restaurantsQuery = query(collection(db, 'restaurants'), where('countryId', '==', currentCountry.id));
+            const restaurantsSnapshot = await getDocs(restaurantsQuery);
+            const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
+            setRestaurants(countryRestaurants);
+            
+            const restaurantIds = countryRestaurants.map(r => r.id);
+            if (restaurantIds.length > 0) {
+              const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', restaurantIds));
+              const ordersSnapshot = await getDocs(ordersQuery);
+              const currentCountryOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+              setCountryOrders(currentCountryOrders);
 
-      const currentCountry = allCountries.find(c => c.id === user.countryId);
-      setCountry(currentCountry || null);
-
-      if (currentCountry) {
-        const countryRestaurants = allRestaurants.filter(r => r.countryId === currentCountry.id);
-        setRestaurants(countryRestaurants);
-
-        const restaurantIds = countryRestaurants.map(r => r.id);
-        
-        const allLocalOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-            ...o,
-            createdAt: new Date(o.createdAt),
-        }));
-
-        const currentCountryOrders = allLocalOrders.filter((o: any) => restaurantIds.includes(o.restaurantId));
-        setCountryOrders(currentCountryOrders);
-
-        const dineInOrders = currentCountryOrders.filter(o => o.orderType === 'dine-in');
-        const takeAwayOrders = currentCountryOrders.filter(o => o.orderType === 'take-away');
-        setStats({
-            dineInCount: dineInOrders.length,
-            takeAwayCount: takeAwayOrders.length,
-            dineInRevenue: dineInOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-            takeAwayRevenue: takeAwayOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-        });
+              const dineInOrders = currentCountryOrders.filter(o => o.orderType === 'dine-in');
+              const takeAwayOrders = currentCountryOrders.filter(o => o.orderType === 'take-away');
+              setStats({
+                  dineInCount: dineInOrders.length,
+                  takeAwayCount: takeAwayOrders.length,
+                  dineInRevenue: dineInOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+                  takeAwayRevenue: takeAwayOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+              });
+            } else {
+              setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
+            }
+          }
+        } catch(e) {
+          console.error("Error fetching restaurant data: ", e);
+        } finally {
+          setLoading(false);
+        }
       }
-      setLoading(false);
+      fetchData();
     } else if (!authLoading) {
         setLoading(false);
     }

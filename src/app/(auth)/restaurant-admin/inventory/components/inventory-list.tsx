@@ -1,3 +1,4 @@
+
 "use client";
 
 import * as React from "react";
@@ -39,7 +40,8 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { InventoryItem } from "@/lib/types";
-import { inventoryItems as initialInventory } from "@/lib/data";
+import { db } from "@/lib/firebase";
+import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 
 type Unit = 'kg' | 'liters' | 'units';
 
@@ -49,32 +51,28 @@ export function InventoryList() {
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isStockOpen, setIsStockOpen] = React.useState(false);
   const [currentItem, setCurrentItem] = React.useState<InventoryItem | null>(null);
+  const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
 
-  React.useEffect(() => {
-    if (user?.restaurantId) {
-        try {
-            const storedInventory: InventoryItem[] = JSON.parse(localStorage.getItem(`inventory_${user.restaurantId}`) || '[]');
-            if (storedInventory.length > 0) {
-                setInventory(storedInventory);
-            } else {
-                const restaurantInventory = initialInventory.filter(i => i.restaurantId === user.restaurantId);
-                setInventory(restaurantInventory);
-                localStorage.setItem(`inventory_${user.restaurantId}`, JSON.stringify(restaurantInventory));
-            }
-        } catch (e) {
-            console.error("Failed to load inventory from local storage", e);
-            const restaurantInventory = initialInventory.filter(i => i.restaurantId === user.restaurantId);
-            setInventory(restaurantInventory);
-        }
+  const fetchData = React.useCallback(async () => {
+    if (!user?.restaurantId) return;
+    setLoading(true);
+    try {
+        const q = query(collection(db, 'inventoryItems'), where('restaurantId', '==', user.restaurantId));
+        const querySnapshot = await getDocs(q);
+        const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as InventoryItem[];
+        setInventory(items);
+    } catch (e) {
+        console.error("Failed to load inventory from Firestore", e);
+        toast({ variant: 'destructive', title: 'Error loading inventory' });
+    } finally {
+        setLoading(false);
     }
-  }, [user]);
+  }, [user?.restaurantId, toast]);
 
-  const updateLocalStorage = (data: InventoryItem[]) => {
-    if (user?.restaurantId) {
-        localStorage.setItem(`inventory_${user.restaurantId}`, JSON.stringify(data));
-    }
-  };
+  React.useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const handleEdit = (item: InventoryItem) => {
     setCurrentItem(item);
@@ -91,8 +89,10 @@ export function InventoryList() {
     setIsStockOpen(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!user?.restaurantId) return;
+
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const stock = parseInt(formData.get("stock") as string, 10);
@@ -100,28 +100,34 @@ export function InventoryList() {
     const reorderLevel = parseInt(formData.get("reorderLevel") as string, 10);
     const supplier = formData.get("supplier") as string;
 
-    let updatedInventory;
-
-    if (currentItem) { // Editing
-      updatedInventory = inventory.map(i => i.id === currentItem.id ? { ...i, name, stock, unit, reorderLevel, supplier } : i);
-      toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
-    } else { // Creating
-      if (!user?.restaurantId) return;
-      const newItem: InventoryItem = { 
-        id: `inv-${Date.now()}`,
+    const newDoc = {
+        name,
+        stock,
+        unit,
+        reorderLevel,
+        supplier,
         restaurantId: user.restaurantId,
-        name, stock, unit, reorderLevel, supplier
-       };
-      updatedInventory = [...inventory, newItem];
-      toast({ title: "Item Created", description: `Successfully created ${name}.` });
+    };
+
+    try {
+        if (currentItem) { // Editing
+            await updateDoc(doc(db, 'inventoryItems', currentItem.id), newDoc);
+            toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
+        } else { // Creating
+            await addDoc(collection(db, 'inventoryItems'), newDoc);
+            toast({ title: "Item Created", description: `Successfully created ${name}.` });
+        }
+        fetchData();
+    } catch (error) {
+        console.error("Error saving inventory item:", error);
+        toast({ variant: 'destructive', title: 'Error saving item' });
     }
-    setInventory(updatedInventory);
-    updateLocalStorage(updatedInventory);
+
     setIsFormOpen(false);
     setCurrentItem(null);
   };
 
-  const handleStockSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleStockSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!currentItem) return;
 
@@ -132,35 +138,45 @@ export function InventoryList() {
     const newStock = currentItem.stock + additionalStock;
     const isNowBelowReorder = newStock <= currentItem.reorderLevel;
 
-    const updatedInventory = inventory.map(i => i.id === currentItem.id ? { ...i, stock: newStock } : i);
-    setInventory(updatedInventory);
-    updateLocalStorage(updatedInventory);
-    
-    toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added to ${currentItem.name}.` });
-    
-    if (wasAboveReorder && isNowBelowReorder) {
-        toast({
-            title: "Automatic Reorder Triggered!",
-            description: `Stock for ${currentItem.name} is low. A purchase order has been created.`,
-            variant: "default"
-        });
+    try {
+        await updateDoc(doc(db, 'inventoryItems', currentItem.id), { stock: newStock });
+        fetchData();
+        toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added to ${currentItem.name}.` });
+        if (wasAboveReorder && isNowBelowReorder) {
+            toast({
+                title: "Automatic Reorder Triggered!",
+                description: `Stock for ${currentItem.name} is low. A purchase order has been created.`,
+                variant: "default"
+            });
+        }
+    } catch (error) {
+        console.error("Error updating stock:", error);
+        toast({ variant: 'destructive', title: 'Error updating stock' });
     }
 
     setIsStockOpen(false);
     setCurrentItem(null);
   }
 
-  const handleDelete = (item: InventoryItem) => {
-    const updatedInventory = inventory.filter(i => i.id !== item.id);
-    setInventory(updatedInventory);
-    updateLocalStorage(updatedInventory);
-    toast({ title: "Item Deleted", description: `${item.name} has been removed from inventory.` });
+  const handleDelete = async (item: InventoryItem) => {
+    try {
+        await deleteDoc(doc(db, 'inventoryItems', item.id));
+        toast({ title: "Item Deleted", description: `${item.name} has been removed from inventory.` });
+        fetchData();
+    } catch (error) {
+        console.error("Error deleting item:", error);
+        toast({ variant: 'destructive', title: 'Error deleting item' });
+    }
   };
 
   const getStatus = (item: InventoryItem) => {
     if (item.stock <= 0) return { text: "Out of Stock", variant: "destructive" as const };
     if (item.stock <= item.reorderLevel) return { text: "Low Stock", variant: "secondary" as const };
     return { text: "In Stock", variant: "default" as const };
+  }
+
+  if (loading) {
+    return <p>Loading inventory...</p>
   }
 
   return (
@@ -241,7 +257,7 @@ export function InventoryList() {
                 </div>
                 <div className="grid grid-cols-4 items-center gap-4">
                     <Label htmlFor="unit" className="text-right">Unit</Label>
-                    <Select name="unit" defaultValue={currentItem?.unit}>
+                    <Select name="unit" defaultValue={currentItem?.unit || 'units'}>
                         <SelectTrigger className="col-span-3">
                             <SelectValue placeholder="Select a unit" />
                         </SelectTrigger>

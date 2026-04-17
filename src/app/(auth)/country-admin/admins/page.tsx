@@ -1,13 +1,14 @@
 
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
-import { users as initialUsers, restaurants as initialRestaurants } from '@/lib/data';
 import type { User, Restaurant } from '@/lib/types';
 import { AdminUserTable } from './components/admin-user-table';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 
 export default function CountryAdminsPage() {
   const { user, loading: authLoading } = useAuth();
@@ -15,40 +16,39 @@ export default function CountryAdminsPage() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (user && user.countryId) {
-      let allRestaurants: Restaurant[];
-      try {
-        const stored = localStorage.getItem('restaurants');
-        allRestaurants = stored ? JSON.parse(stored) : initialRestaurants;
-      } catch(e) { allRestaurants = initialRestaurants; }
-      
-      const countryRestaurants = allRestaurants.filter(r => r.countryId === user.countryId);
+  const fetchData = useCallback(async (countryId: string) => {
+    setLoading(true);
+    try {
+      // Fetch restaurants for the country
+      const restaurantsQuery = query(collection(db, "restaurants"), where("countryId", "==", countryId));
+      const restaurantsSnapshot = await getDocs(restaurantsQuery);
+      const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Restaurant[];
       setRestaurants(countryRestaurants);
       const restaurantIds = countryRestaurants.map(r => r.id);
 
-      let allUsers: User[];
-      try {
-        const storedUsers = localStorage.getItem('users');
-        if (storedUsers) {
-            allUsers = JSON.parse(storedUsers);
-        } else {
-            allUsers = initialUsers;
-            localStorage.setItem('users', JSON.stringify(initialUsers));
-        }
-      } catch (e) {
-          console.error("Failed to load users", e);
-          allUsers = initialUsers;
+      // Fetch restaurant admins for those restaurants
+      if (restaurantIds.length > 0) {
+        const adminsQuery = query(collection(db, "users"), where("restaurantId", "in", restaurantIds), where("role", "==", "RestaurantAdmin"));
+        const adminsSnapshot = await getDocs(adminsQuery);
+        const countryAdmins = adminsSnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as User[];
+        setAdmins(countryAdmins);
+      } else {
+        setAdmins([]);
       }
-
-      const countryAdmins = allUsers.filter(u => u.role === 'RestaurantAdmin' && u.restaurantId && restaurantIds.includes(u.restaurantId));
-      setAdmins(countryAdmins);
-
+    } catch (e) {
+      console.error("Failed to load admins data", e);
+    } finally {
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.countryId) {
+      fetchData(user.countryId);
     } else if (!authLoading) {
       setLoading(false);
     }
-  }, [user, authLoading]);
+  }, [user, authLoading, fetchData]);
   
   if (loading || authLoading) {
     return (
@@ -87,7 +87,7 @@ export default function CountryAdminsPage() {
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                <AdminUserTable initialAdmins={admins} restaurants={restaurants} />
+                <AdminUserTable initialAdmins={admins} restaurants={restaurants} onAdminChange={() => user?.countryId && fetchData(user.countryId)} />
             </CardContent>
         </Card>
     </>

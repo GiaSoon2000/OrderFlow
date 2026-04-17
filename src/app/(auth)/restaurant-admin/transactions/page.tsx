@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from 'react';
@@ -9,10 +10,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
-import { cn } from '@/lib/utils';
+import { cn, firebaseToDate } from '@/lib/utils';
 import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { Order } from '@/lib/types';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import {
   Select,
   SelectContent,
@@ -31,23 +34,30 @@ export default function TransactionHistoryPage() {
 
   useEffect(() => {
     if (user?.restaurantId && !authLoading) {
-      try {
-        const storedOrders: Order[] = JSON.parse(localStorage.getItem('orders') || '[]').map((o: any) => ({
-          ...o,
-          createdAt: new Date(o.createdAt),
-        }));
-
-        const restaurantOrders = storedOrders.filter(
-          (o) => o.restaurantId === user.restaurantId && o.status === 'completed'
-        ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-        
-        setAllOrders(restaurantOrders);
-        setFilteredOrders(restaurantOrders); // Initially show all
-        setLoading(false);
-      } catch (e) {
-        console.error("Failed to load orders", e);
-        setLoading(false);
+      const fetchOrders = async () => {
+        try {
+          const q = query(
+            collection(db, "orders"),
+            where('restaurantId', '==', user.restaurantId),
+            where('status', '==', 'completed'),
+            orderBy('createdAt', 'desc')
+          );
+          const querySnapshot = await getDocs(q);
+          const restaurantOrders = querySnapshot.docs.map(doc => ({
+            ...doc.data(),
+            id: doc.id,
+            createdAt: firebaseToDate(doc.data().createdAt),
+          })) as Order[];
+          
+          setAllOrders(restaurantOrders);
+          setFilteredOrders(restaurantOrders); // Initially show all
+        } catch (e) {
+          console.error("Failed to load orders", e);
+        } finally {
+          setLoading(false);
+        }
       }
+      fetchOrders();
     } else if (!authLoading) {
         setLoading(false);
     }

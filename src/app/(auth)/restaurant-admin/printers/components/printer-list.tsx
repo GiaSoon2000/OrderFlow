@@ -50,8 +50,9 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Printer } from "@/lib/types";
-import { printers as initialPrinters } from "@/lib/data";
 import { useAuth } from "@/components/auth/auth-provider";
+import { db } from "@/lib/firebase";
+import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 
 export function PrinterList() {
   const { user } = useAuth();
@@ -59,34 +60,29 @@ export function PrinterList() {
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [currentPrinter, setCurrentPrinter] = React.useState<Printer | null>(null);
+  const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
 
-  React.useEffect(() => {
-    if (restaurantId) {
-        try {
-            const storageKey = `printers_${restaurantId}`;
-            const storedPrinters: Printer[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
-            if (storedPrinters.length > 0) {
-                setPrinters(storedPrinters);
-            } else {
-                const restaurantPrinters = initialPrinters.filter(p => p.restaurantId === restaurantId);
-                setPrinters(restaurantPrinters);
-                localStorage.setItem(storageKey, JSON.stringify(restaurantPrinters));
-            }
-        } catch (e) {
-            console.error("Failed to load printers from local storage", e);
-            const restaurantPrinters = initialPrinters.filter(p => p.restaurantId === restaurantId);
-            setPrinters(restaurantPrinters);
-        }
+  const fetchData = React.useCallback(async () => {
+    if (!restaurantId) return;
+    setLoading(true);
+    try {
+        const q = query(collection(db, 'printers'), where('restaurantId', '==', restaurantId));
+        const querySnapshot = await getDocs(q);
+        const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[];
+        setPrinters(items);
+    } catch (e) {
+        console.error("Failed to load printers from Firestore", e);
+        toast({ variant: 'destructive', title: 'Error loading printers' });
+    } finally {
+        setLoading(false);
     }
-  }, [restaurantId]);
+  }, [restaurantId, toast]);
 
-  const updateLocalStorage = (data: Printer[]) => {
-    if (restaurantId) {
-        localStorage.setItem(`printers_${restaurantId}`, JSON.stringify(data));
-    }
-  };
+  React.useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const handleEdit = (printer: Printer) => {
     setCurrentPrinter(printer);
@@ -103,7 +99,7 @@ export function PrinterList() {
     setIsAlertOpen(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!restaurantId) return;
 
@@ -112,42 +108,49 @@ export function PrinterList() {
     const ipAddress = formData.get("ipAddress") as string;
     const station = formData.get("station") as "kitchen" | "bar" | "dessert" | "cashier";
     const status = formData.get("status") === 'on' ? 'online' : 'offline';
-    let updatedPrinters: Printer[];
+    
+    const newDoc = {
+      name,
+      ipAddress,
+      station,
+      status,
+      restaurantId,
+    };
 
-    if (currentPrinter) {
-      updatedPrinters = printers.map(p => p.id === currentPrinter.id ? { ...p, name, ipAddress, station, status } : p);
-      toast({ title: "Printer Updated", description: `Successfully updated ${name}.` });
-    } else {
-      const newPrinter: Printer = { 
-        id: `printer-${Date.now()}`,
-        restaurantId,
-        name,
-        ipAddress,
-        station,
-        status,
-       };
-      updatedPrinters = [...printers, newPrinter];
-      toast({ title: "Printer Created", description: `Successfully created ${name}.` });
+    try {
+      if (currentPrinter) {
+        await updateDoc(doc(db, 'printers', currentPrinter.id), newDoc);
+        toast({ title: "Printer Updated", description: `Successfully updated ${name}.` });
+      } else {
+        await addDoc(collection(db, 'printers'), newDoc);
+        toast({ title: "Printer Created", description: `Successfully created ${name}.` });
+      }
+      fetchData();
+    } catch (error) {
+      console.error("Error saving printer:", error);
+      toast({ variant: 'destructive', title: 'Error saving printer' });
     }
 
-    setPrinters(updatedPrinters);
-    updateLocalStorage(updatedPrinters);
     setIsFormOpen(false);
     setCurrentPrinter(null);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (currentPrinter) {
-        const updatedPrinters = printers.filter(p => p.id !== currentPrinter.id);
-        setPrinters(updatedPrinters);
-        updateLocalStorage(updatedPrinters);
-        toast({ title: "Printer Deleted", description: `Successfully deleted ${currentPrinter.name}.` });
+        try {
+            await deleteDoc(doc(db, 'printers', currentPrinter.id));
+            toast({ title: "Printer Deleted", description: `Successfully deleted ${currentPrinter.name}.` });
+            fetchData();
+        } catch (error) {
+            console.error("Error deleting printer:", error);
+            toast({ variant: 'destructive', title: 'Error deleting printer' });
+        }
     }
     setIsAlertOpen(false);
     setCurrentPrinter(null);
   };
 
-  if (!restaurantId) {
+  if (loading) {
     return <p>Loading printer configurations...</p>
   }
 
