@@ -29,13 +29,10 @@ interface RestaurantWithStats extends Restaurant {
     cancellationRate: number;
 }
 
-export function RestaurantTable({ restaurants, transactions, orders }: { restaurants: Restaurant[], transactions: Transaction[], orders: Order[]}) {
+export function RestaurantTable({ restaurants = [], transactions = [], orders = [] }: { restaurants?: Restaurant[], transactions?: Transaction[], orders?: Order[]}) {
   const router = useRouter();
 
   const restaurantStats: RestaurantWithStats[] = React.useMemo(() => {
-    if (!restaurants || !transactions || !orders) {
-      return [];
-    }
     return restaurants.map(restaurant => {
         const restaurantTransactions = transactions.filter(t => t.restaurantId === restaurant.id);
         const totalRevenue = restaurantTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);

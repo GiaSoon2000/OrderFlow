@@ -118,33 +118,39 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       where('tableId', '==', tableId)
     );
 
-    const unsubscribe = onSnapshot(q, async (snapshot) => {
-      const allOrdersForTable = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        createdAt: firebaseToDate(doc.data().createdAt)
-      })) as Order[];
-      allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-      const currentActiveOrders = allOrdersForTable.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
-      
-      setActiveOrders(currentActiveOrders);
-
-      if (currentActiveOrders.length > 0) {
-        // If there are active orders, go to status screen
-        setScreen('status');
-        setPax(currentActiveOrders[0].pax);
-        setOrderType(currentActiveOrders[0].orderType);
-      } else {
-        // No active orders, check for completed ones to show final summary
-        const lastOrder = allOrdersForTable[0]; // most recent one
-        if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
-          setLastCompletedOrder(lastOrder);
-          setScreen('status'); // Stay on status screen to show final message
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      try {
+        const allOrdersForTable = snapshot.docs.map(doc => ({
+          ...doc.data(),
+          id: doc.id,
+          createdAt: firebaseToDate(doc.data().createdAt)
+        })) as Order[];
+        allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  
+        const currentActiveOrders = allOrdersForTable.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
+        
+        setActiveOrders(currentActiveOrders);
+  
+        if (currentActiveOrders.length > 0) {
+          // If there are active orders, go to status screen
+          setScreen('status');
+          setPax(currentActiveOrders[0].pax);
+          setOrderType(currentActiveOrders[0].orderType);
         } else {
-            // No orders at all or screen is not status, go to setup
-            if(screen === 'status') startNewOrder();
+          // No active orders, check for completed ones to show final summary
+          const lastOrder = allOrdersForTable[0]; // most recent one
+          if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
+            setLastCompletedOrder(lastOrder);
+            setScreen('status'); // Stay on status screen to show final message
+          } else {
+              // No orders at all, table is clear for a new session.
+              setCart([]);
+              setScreen('setup');
+          }
         }
+      } catch (error) {
+        console.error("Error processing order snapshot:", error);
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not process order update.' });
       }
     }, (error) => {
         console.error("Order listener error:", error);
@@ -152,7 +158,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, startNewOrder, toast]);
+  }, [restaurant.id, tableId, toast]);
 
 
   const addToCart = (item: MenuItem) => {
