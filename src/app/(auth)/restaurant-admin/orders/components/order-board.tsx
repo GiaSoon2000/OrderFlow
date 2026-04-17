@@ -27,7 +27,7 @@ import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
-import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, orderBy } from "firebase/firestore";
+import { collection, query, where, onSnapshot, updateDoc, doc, getDocs } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
@@ -68,8 +68,7 @@ export function OrderBoard() {
     const q = query(
         collection(db, "orders"), 
         where("restaurantId", "==", restaurantId),
-        where("status", "in", ["new", "accepted", "preparing", "ready", "cancelled"]),
-        orderBy("createdAt", "desc")
+        where("status", "in", ["new", "accepted", "preparing", "ready", "cancelled"])
     );
     
     const unsubscribe = onSnapshot(q, (querySnapshot) => {

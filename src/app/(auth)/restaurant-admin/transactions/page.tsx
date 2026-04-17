@@ -15,7 +15,7 @@ import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear } fro
 import type { DateRange } from 'react-day-picker';
 import type { Order } from '@/lib/types';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 import {
   Select,
   SelectContent,
@@ -39,8 +39,7 @@ export default function TransactionHistoryPage() {
           const q = query(
             collection(db, "orders"),
             where('restaurantId', '==', user.restaurantId),
-            where('status', '==', 'completed'),
-            orderBy('createdAt', 'desc')
+            where('status', '==', 'completed')
           );
           const querySnapshot = await getDocs(q);
           const restaurantOrders = querySnapshot.docs.map(doc => ({
@@ -49,6 +48,9 @@ export default function TransactionHistoryPage() {
             createdAt: firebaseToDate(doc.data().createdAt),
           })) as Order[];
           
+          // Sort by most recent first on the client
+          restaurantOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
           setAllOrders(restaurantOrders);
           setFilteredOrders(restaurantOrders); // Initially show all
         } catch (e) {
