@@ -18,9 +18,10 @@ interface CountryStats {
   revenue: number;
   orders: number;
   restaurantCount: number;
-  newCustomers: number; // Will keep this one static as no customer data available
+  totalGuests: number;
   revenueChange: number;
   ordersChange: number;
+  guestsChange: number;
 }
 
 const calculatePercentageChange = (current: number, previous: number) => {
@@ -57,7 +58,7 @@ export default function CountryAdminDashboard() {
 
             const restaurantIds = countryRestaurants.map(r => r.id);
             if (restaurantIds.length === 0) {
-              setStats({ revenue: 0, orders: 0, restaurantCount: 0, newCustomers: 0, revenueChange: 0, ordersChange: 0 });
+              setStats({ revenue: 0, orders: 0, restaurantCount: 0, totalGuests: 0, revenueChange: 0, ordersChange: 0, guestsChange: 0 });
               setCountryTransactions([]);
               setLoading(false);
               return;
@@ -87,17 +88,20 @@ export default function CountryAdminDashboard() {
 
             const last30DaysRevenue = last30DaysTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
             const last30DaysOrderCount = last30DaysTransactions.length;
+            const last30DaysGuests = last30DaysTransactions.reduce((sum, transaction) => sum + (transaction.pax || 0), 0);
             
             const prev30DaysRevenue = prev30DaysTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
             const prev30DaysOrderCount = prev30DaysTransactions.length;
+            const prev30DaysGuests = prev30DaysTransactions.reduce((sum, transaction) => sum + (transaction.pax || 0), 0);
             
             setStats({
               revenue: last30DaysRevenue,
               orders: last30DaysOrderCount,
               restaurantCount: countryRestaurants.length,
-              newCustomers: 573, // Keep static as in original
+              totalGuests: last30DaysGuests,
               revenueChange: calculatePercentageChange(last30DaysRevenue, prev30DaysRevenue),
               ordersChange: calculatePercentageChange(last30DaysOrderCount, prev30DaysOrderCount),
+              guestsChange: calculatePercentageChange(last30DaysGuests, prev30DaysGuests),
             });
           }
         } catch (error) {
@@ -183,12 +187,14 @@ export default function CountryAdminDashboard() {
               </Card>
               <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                      <CardTitle className="text-sm font-medium">New Customers</CardTitle>
+                      <CardTitle className="text-sm font-medium">Total Guests (Last 30d)</CardTitle>
                       <Users className="h-4 w-4 text-muted-foreground" />
                   </CardHeader>
                   <CardContent>
-                      <div className="text-2xl font-bold">+{stats.newCustomers}</div>
-                      <p className="text-xs text-muted-foreground">+201 since last hour</p>
+                      <div className="text-2xl font-bold">+{stats.totalGuests}</div>
+                      <p className="text-xs text-muted-foreground">
+                        {stats.guestsChange >= 0 ? '+' : ''}{stats.guestsChange.toFixed(1)}% from previous 30 days
+                      </p>
                   </CardContent>
               </Card>
           </div>
