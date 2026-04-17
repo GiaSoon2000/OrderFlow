@@ -5,7 +5,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Country, Order, Restaurant } from '@/lib/types';
+import type { Country, Transaction, Restaurant } from '@/lib/types';
 import { RestaurantTable } from '../components/restaurant-table';
 import { Utensils, BaggageClaim } from 'lucide-react';
 import { db } from '@/lib/firebase';
@@ -24,13 +24,16 @@ export default function CountryRestaurantsPage() {
   const { user, loading: authLoading } = useAuth();
   const [country, setCountry] = useState<Country | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
-  const [countryOrders, setCountryOrders] = useState<Order[]>([]);
+  const [countryTransactions, setCountryTransactions] = useState<Transaction[]>([]);
   const [stats, setStats] = useState<OrderTypeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
 
   const fetchData = useCallback(async () => {
-    if (!user?.countryId) return;
+    if (!user?.countryId) {
+        if (!authLoading) setLoading(false);
+        return;
+    }
     setLoading(true);
     try {
       const countryQuery = query(collection(db, 'countries'), where(documentId(), '==', user.countryId));
@@ -46,30 +49,30 @@ export default function CountryRestaurantsPage() {
         
         const restaurantIds = countryRestaurants.map(r => r.id);
         if (restaurantIds.length > 0) {
-            const orderPromises = [];
+            const transactionPromises = [];
             for (let i = 0; i < restaurantIds.length; i += 30) {
                 const batchIds = restaurantIds.slice(i, i + 30);
-                const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', batchIds));
-                orderPromises.push(getDocs(ordersQuery));
+                const transactionsQuery = query(collection(db, 'transactions'), where('restaurantId', 'in', batchIds));
+                transactionPromises.push(getDocs(transactionsQuery));
             }
 
-            const ordersSnapshots = await Promise.all(orderPromises);
-            const currentCountryOrders = ordersSnapshots.flatMap(snapshot => 
-                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
+            const transactionSnapshots = await Promise.all(transactionPromises);
+            const currentCountryTransactions = transactionSnapshots.flatMap(snapshot => 
+                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Transaction[]
             );
-            setCountryOrders(currentCountryOrders);
+            setCountryTransactions(currentCountryTransactions);
 
-            const dineInOrders = currentCountryOrders.filter(o => o.orderType === 'dine-in');
-            const takeAwayOrders = currentCountryOrders.filter(o => o.orderType === 'take-away');
+            const dineInTransactions = currentCountryTransactions.filter(t => t.orderType === 'dine-in');
+            const takeAwayTransactions = currentCountryTransactions.filter(t => t.orderType === 'take-away');
             setStats({
-                dineInCount: dineInOrders.length,
-                takeAwayCount: takeAwayOrders.length,
-                dineInRevenue: dineInOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-                takeAwayRevenue: takeAwayOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+                dineInCount: dineInTransactions.length,
+                takeAwayCount: takeAwayTransactions.length,
+                dineInRevenue: dineInTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
+                takeAwayRevenue: takeAwayTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
             });
         } else {
           setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
-          setCountryOrders([]);
+          setCountryTransactions([]);
         }
       }
     } catch(e) {
@@ -78,17 +81,15 @@ export default function CountryRestaurantsPage() {
     } finally {
       setLoading(false);
     }
-  }, [user?.countryId, toast]);
+  }, [user?.countryId, authLoading, toast]);
 
   useEffect(() => {
-    if (!authLoading) {
       fetchData();
-    }
-  }, [user, authLoading, fetchData]);
+  }, [fetchData]);
 
-  const totalOrders = (stats?.dineInCount || 0) + (stats?.takeAwayCount || 0);
-  const dineInPercentage = totalOrders > 0 ? ((stats?.dineInCount || 0) / totalOrders) * 100 : 0;
-  const takeAwayPercentage = totalOrders > 0 ? ((stats?.takeAwayCount || 0) / totalOrders) * 100 : 0;
+  const totalTransactions = (stats?.dineInCount || 0) + (stats?.takeAwayCount || 0);
+  const dineInPercentage = totalTransactions > 0 ? ((stats?.dineInCount || 0) / totalTransactions) * 100 : 0;
+  const takeAwayPercentage = totalTransactions > 0 ? ((stats?.takeAwayCount || 0) / totalTransactions) * 100 : 0;
 
 
   if (loading || authLoading) {
@@ -133,11 +134,11 @@ export default function CountryRestaurantsPage() {
             <div className="grid gap-4 md:grid-cols-2 mb-8">
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">Dine-In Orders</CardTitle>
+                        <CardTitle className="text-sm font-medium">Dine-In Transactions</CardTitle>
                         <Utensils className="h-4 w-4 text-muted-foreground" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{stats.dineInCount} Orders ({dineInPercentage.toFixed(1)}%)</div>
+                        <div className="text-2xl font-bold">{stats.dineInCount} Transactions ({dineInPercentage.toFixed(1)}%)</div>
                         <p className="text-xs text-muted-foreground">
                             ${stats.dineInRevenue.toFixed(2)} in total revenue
                         </p>
@@ -145,11 +146,11 @@ export default function CountryRestaurantsPage() {
                 </Card>
                  <Card>
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                        <CardTitle className="text-sm font-medium">Take-Away Orders</CardTitle>
+                        <CardTitle className="text-sm font-medium">Take-Away Transactions</CardTitle>
                         <BaggageClaim className="h-4 w-4 text-muted-foreground" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-2xl font-bold">{stats.takeAwayCount} Orders ({takeAwayPercentage.toFixed(1)}%)</div>
+                        <div className="text-2xl font-bold">{stats.takeAwayCount} Transactions ({takeAwayPercentage.toFixed(1)}%)</div>
                         <p className="text-xs text-muted-foreground">
                             ${stats.takeAwayRevenue.toFixed(2)} in total revenue
                         </p>
@@ -166,7 +167,7 @@ export default function CountryRestaurantsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                  <RestaurantTable restaurants={restaurants} orders={countryOrders} />
+                  <RestaurantTable restaurants={restaurants} transactions={countryTransactions} />
               </CardContent>
           </Card>
       </>

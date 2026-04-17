@@ -19,7 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MoreHorizontal } from "lucide-react";
-import type { Restaurant, Order } from "@/lib/types";
+import type { Restaurant, Transaction } from "@/lib/types";
 import { useRouter } from "next/navigation";
 
 interface RestaurantWithStats extends Restaurant {
@@ -27,20 +27,20 @@ interface RestaurantWithStats extends Restaurant {
     totalRevenue: number;
 }
 
-export function RestaurantTable({ restaurants, orders }: { restaurants: Restaurant[], orders: Order[]}) {
+export function RestaurantTable({ restaurants, transactions }: { restaurants: Restaurant[], transactions: Transaction[]}) {
   const router = useRouter();
 
   const restaurantStats: RestaurantWithStats[] = React.useMemo(() => {
     return restaurants.map(restaurant => {
-        const restaurantOrders = orders.filter(o => o.restaurantId === restaurant.id);
-        const totalRevenue = restaurantOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+        const restaurantTransactions = transactions.filter(t => t.restaurantId === restaurant.id);
+        const totalRevenue = restaurantTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
         return {
             ...restaurant,
-            totalOrders: restaurantOrders.length,
+            totalOrders: restaurantTransactions.length,
             totalRevenue,
         }
     });
-  }, [restaurants, orders]);
+  }, [restaurants, transactions]);
 
   const handleViewDashboard = (restaurantId: string) => {
     // This is a placeholder. In a real app you'd likely want to do something
@@ -58,7 +58,7 @@ export function RestaurantTable({ restaurants, orders }: { restaurants: Restaura
           <TableRow>
             <TableHead>Restaurant Name</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead>Total Orders</TableHead>
+            <TableHead>Total Transactions</TableHead>
             <TableHead>Total Revenue</TableHead>
             <TableHead>
               <span className="sr-only">Actions</span>
