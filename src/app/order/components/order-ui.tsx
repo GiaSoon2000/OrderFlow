@@ -25,7 +25,7 @@ import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus 
 import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp, orderBy, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -109,14 +109,12 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   }, [fetchMenu]);
 
   useEffect(() => {
-    if (items.length === 0 && !loadingMenu) return; // Don't run listener until menu items are loaded or we confirm there are none.
+    if (items.length === 0 && !loadingMenu) return;
 
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
-      where('tableId', '==', tableId),
-      orderBy('createdAt', 'desc'),
-      limit(1)
+      where('tableId', '==', tableId)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -125,11 +123,14 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         return;
       }
       
-      const latestOrder = {
-        ...snapshot.docs[0].data(),
-        id: snapshot.docs[0].id,
-        createdAt: firebaseToDate(snapshot.docs[0].data().createdAt)
-      } as Order;
+      const allOrdersForTable = snapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id,
+        createdAt: firebaseToDate(doc.data().createdAt)
+      })) as Order[];
+
+      allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      const latestOrder = allOrdersForTable[0];
 
       setActiveOrder(latestOrder);
       setScreen('status');
@@ -196,7 +197,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
 
-        if (activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled') { // Update existing order (add-on)
+        if (activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled') {
             const orderRef = doc(db, 'orders', activeOrder.id);
             await updateDoc(orderRef, {
                 items: orderItems,
@@ -205,7 +206,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 orderType
             });
             toast({ title: "Order Updated", description: "Your new items have been added." });
-        } else { // Create new order
+        } else {
             const newOrderPayload = {
                 restaurantId: restaurant.id,
                 tableId,

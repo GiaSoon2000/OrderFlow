@@ -25,7 +25,7 @@ import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
+import { collection, query, where, getDocs } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
@@ -77,12 +77,12 @@ export default function RestaurantAdminDashboard() {
           // Query for recent 5 active orders for the restaurant
           const ordersQuery = query(
             collection(db, 'orders'),
-            where('restaurantId', '==', restaurantId),
-            orderBy('createdAt', 'desc'),
-            limit(5)
+            where('restaurantId', '==', restaurantId)
           );
           const ordersSnapshot = await getDocs(ordersQuery);
-          const recentFetchedOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+          const allOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+          allOrders.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
+          const recentFetchedOrders = allOrders.slice(0, 5);
           setRecentOrders(recentFetchedOrders);
           
           // Query for count of 'new' orders
