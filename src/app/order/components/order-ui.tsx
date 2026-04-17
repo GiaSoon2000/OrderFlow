@@ -25,7 +25,7 @@ import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus 
 import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp, orderBy } from 'firebase/firestore';
+import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -69,7 +69,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         if (menuSnapshot.empty) throw new Error("Menu not found");
 
         const menuId = menuSnapshot.docs[0].id;
-        const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId), orderBy('sortOrder'));
+        const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId));
         const catSnapshot = await getDocs(catQuery);
         const fetchedCategories = catSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuCategory[];
         setCategories(fetchedCategories);
@@ -97,25 +97,32 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
       where('tableId', '==', tableId),
-      where('status', 'in', ['new', 'accepted', 'preparing', 'ready'])
+      where('status', 'in', ['new', 'accepted', 'preparing', 'ready', 'completed', 'cancelled'])
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       if (!snapshot.empty) {
         const orderDoc = snapshot.docs[0];
         const orderData = { ...orderDoc.data(), id: orderDoc.id, createdAt: firebaseToDate(orderDoc.data().createdAt) } as Order;
-        setActiveOrder(orderData);
         
-        // Sync cart with the latest items from the order
-        const cartItemsFromOrder: CartItem[] = orderData.items.map(item => {
-            const menuItem = items.find(mi => mi.name === item.name);
-            return { ...menuItem!, ...item };
-        }).filter(Boolean);
-        setCart(cartItemsFromOrder);
+        if (orderData.status === 'completed' || orderData.status === 'cancelled') {
+             // If the order is finished, we want to allow a new order.
+             // We show the final status, but provide a button to start over.
+            setActiveOrder(orderData);
+            setScreen('status');
+        } else {
+            // This is an active, ongoing order.
+            setActiveOrder(orderData);
+            const cartItemsFromOrder: CartItem[] = orderData.items.map(item => {
+                const menuItem = items.find(mi => mi.name === item.name);
+                return { ...menuItem!, ...item };
+            }).filter(Boolean);
+            setCart(cartItemsFromOrder);
+            setPax(orderData.pax);
+            setOrderType(orderData.orderType);
+            setScreen('status');
+        }
 
-        setPax(orderData.pax);
-        setOrderType(orderData.orderType);
-        setScreen('status');
       } else {
         // No active order, reset state for a new one
         setActiveOrder(null);
@@ -164,7 +171,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
 
-        if (activeOrder) { // Update existing order (add-on)
+        if (activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled') { // Update existing order (add-on)
             const orderRef = doc(db, 'orders', activeOrder.id);
             await updateDoc(orderRef, {
                 items: orderItems,
