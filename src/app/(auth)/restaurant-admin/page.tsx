@@ -21,12 +21,17 @@ import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recha
 import { Badge } from "@/components/ui/badge";
 import { DollarSign, ListOrdered, Users } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
-import type { Order, Transaction, TopSellingItem } from "@/lib/types";
+import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
+
+type TopSellingItem = {
+  name: string;
+  total: number;
+};
 
 export default function RestaurantAdminDashboard() {
   const { user, loading: authLoading } = useAuth();
@@ -46,17 +51,18 @@ export default function RestaurantAdminDashboard() {
           const today = startOfToday();
 
           // Query for financial stats from 'transactions' collection
-          const transactionsQuery = query(
+          const allTransactionsQuery = query(
             collection(db, 'transactions'), 
-            where('restaurantId', '==', restaurantId),
-            where('createdAt', '>=', today)
+            where('restaurantId', '==', restaurantId)
           );
-          const transactionsSnapshot = await getDocs(transactionsQuery);
-          const todaysTransactions = transactionsSnapshot.docs.map(doc => ({
+          const transactionsSnapshot = await getDocs(allTransactionsQuery);
+          const allTransactions = transactionsSnapshot.docs.map(doc => ({
             ...doc.data(),
             id: doc.id,
             createdAt: firebaseToDate(doc.data().createdAt)
           })) as Transaction[];
+
+          const todaysTransactions = allTransactions.filter(t => t.createdAt >= today);
           
           const revenue = todaysTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
           const transactionCount = todaysTransactions.length;

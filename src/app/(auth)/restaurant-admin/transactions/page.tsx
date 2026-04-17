@@ -38,8 +38,7 @@ export default function TransactionHistoryPage() {
         try {
           const q = query(
             collection(db, "transactions"),
-            where('restaurantId', '==', user.restaurantId),
-            orderBy('createdAt', 'desc')
+            where('restaurantId', '==', user.restaurantId)
           );
           const querySnapshot = await getDocs(q);
           const restaurantTransactions = querySnapshot.docs.map(doc => ({
@@ -48,6 +47,9 @@ export default function TransactionHistoryPage() {
             createdAt: firebaseToDate(doc.data().createdAt),
           })) as Transaction[];
           
+          // Sort after fetching
+          restaurantTransactions.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
+
           setAllTransactions(restaurantTransactions);
           setFilteredTransactions(restaurantTransactions); // Initially show all
         } catch (e) {
@@ -68,6 +70,7 @@ export default function TransactionHistoryPage() {
   }, [filteredTransactions]);
 
   const filterTransactionsByDate = (range: DateRange | undefined) => {
+    setDate(range); // Set the date for the UI
     if (!range?.from) {
       setFilteredTransactions(allTransactions);
       return;
@@ -84,6 +87,9 @@ export default function TransactionHistoryPage() {
   };
 
   const handleGenerateReport = () => {
+    // This function can now be used for other reporting actions if needed,
+    // as filtering is now tied to date selection.
+    // For now, we ensure the current date state is applied.
     filterTransactionsByDate(date);
   };
 
@@ -100,7 +106,6 @@ export default function TransactionHistoryPage() {
     } else if (value === "all-time") {
       newDateRange = undefined;
     }
-    setDate(newDateRange);
     filterTransactionsByDate(newDateRange);
   };
 
@@ -153,7 +158,7 @@ export default function TransactionHistoryPage() {
                         mode="range"
                         defaultMonth={date?.from}
                         selected={date}
-                        onSelect={setDate}
+                        onSelect={filterTransactionsByDate}
                         numberOfMonths={2}
                       />
                     </PopoverContent>
