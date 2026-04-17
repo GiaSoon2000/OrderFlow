@@ -41,11 +41,11 @@ export function RestaurantTable({
   const router = useRouter();
 
   const restaurantStats: RestaurantWithStats[] = React.useMemo(() => {
-    return restaurants.map(restaurant => {
-        const restaurantTransactions = transactions.filter(t => t.restaurantId === restaurant.id);
+    return (restaurants || []).map(restaurant => {
+        const restaurantTransactions = (transactions || []).filter(t => t.restaurantId === restaurant.id);
         const totalRevenue = restaurantTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
         
-        const restaurantOrders = orders.filter(o => o.restaurantId === restaurant.id);
+        const restaurantOrders = (orders || []).filter(o => o.restaurantId === restaurant.id);
         const totalOrderCount = restaurantOrders.length;
         const cancelledOrderCount = restaurantOrders.filter(o => o.status === 'cancelled').length;
         const cancellationRate = totalOrderCount > 0 ? (cancelledOrderCount / totalOrderCount) * 100 : 0;
