@@ -6,7 +6,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building, DollarSign, ListOrdered, Users } from "lucide-react";
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Country, Transaction, Restaurant } from '@/lib/types';
+import type { Country, Transaction, Restaurant, Order } from '@/lib/types';
 import { RestaurantTable } from './components/restaurant-table';
 import { subDays, startOfDay } from 'date-fns';
 import { db } from '@/lib/firebase';
@@ -34,6 +34,7 @@ export default function CountryAdminDashboard() {
   const [country, setCountry] = useState<Country | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [countryTransactions, setCountryTransactions] = useState<Transaction[]>([]);
+  const [countryOrders, setCountryOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<CountryStats | null>(null);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
@@ -60,23 +61,37 @@ export default function CountryAdminDashboard() {
             if (restaurantIds.length === 0) {
               setStats({ revenue: 0, orders: 0, restaurantCount: 0, totalGuests: 0, revenueChange: 0, ordersChange: 0, guestsChange: 0 });
               setCountryTransactions([]);
+              setCountryOrders([]);
               setLoading(false);
               return;
             }
             
-            // Fetch transactions for those restaurants - using batched 'in' queries
+            // Fetch transactions and orders for those restaurants - using batched 'in' queries
             const transactionPromises = [];
+            const orderPromises = [];
             for (let i = 0; i < restaurantIds.length; i += 30) {
                 const batchIds = restaurantIds.slice(i, i + 30);
                 const transactionsQuery = query(collection(db, "transactions"), where("restaurantId", "in", batchIds));
                 transactionPromises.push(getDocs(transactionsQuery));
+
+                const ordersQuery = query(collection(db, "orders"), where("restaurantId", "in", batchIds));
+                orderPromises.push(getDocs(ordersQuery));
             }
             
-            const transactionsSnapshots = await Promise.all(transactionPromises);
+            const [transactionsSnapshots, orderSnapshots] = await Promise.all([
+              Promise.all(transactionPromises),
+              Promise.all(orderPromises)
+            ]);
+
             const currentCountryTransactions = transactionsSnapshots.flatMap(snapshot => 
                 snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Transaction[]
             );
             setCountryTransactions(currentCountryTransactions);
+
+            const currentCountryOrders = orderSnapshots.flatMap(snapshot => 
+              snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
+            );
+            setCountryOrders(currentCountryOrders);
             
             // Calculate stats for the last 30 days
             const today = startOfDay(new Date());
@@ -200,7 +215,7 @@ export default function CountryAdminDashboard() {
           </div>
           <div>
               <h2 className="text-2xl font-bold tracking-tight my-4">Restaurant Performance</h2>
-              <RestaurantTable restaurants={restaurants} transactions={countryTransactions} />
+              <RestaurantTable restaurants={restaurants} transactions={countryTransactions} orders={countryOrders} />
           </div>
       </>
   )
