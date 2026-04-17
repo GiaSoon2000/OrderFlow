@@ -19,28 +19,36 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MoreHorizontal } from "lucide-react";
-import type { Restaurant, Transaction } from "@/lib/types";
+import type { Restaurant, Transaction, Order } from "@/lib/types";
 import { useRouter } from "next/navigation";
 
 interface RestaurantWithStats extends Restaurant {
     totalOrders: number;
     totalRevenue: number;
+    cancellationRate: number;
 }
 
-export function RestaurantTable({ restaurants, transactions }: { restaurants: Restaurant[], transactions: Transaction[]}) {
+export function RestaurantTable({ restaurants, transactions, orders }: { restaurants: Restaurant[], transactions: Transaction[], orders: Order[]}) {
   const router = useRouter();
 
   const restaurantStats: RestaurantWithStats[] = React.useMemo(() => {
     return restaurants.map(restaurant => {
         const restaurantTransactions = transactions.filter(t => t.restaurantId === restaurant.id);
         const totalRevenue = restaurantTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
+        
+        const restaurantOrders = orders.filter(o => o.restaurantId === restaurant.id);
+        const totalOrderCount = restaurantOrders.length;
+        const cancelledOrderCount = restaurantOrders.filter(o => o.status === 'cancelled').length;
+        const cancellationRate = totalOrderCount > 0 ? (cancelledOrderCount / totalOrderCount) * 100 : 0;
+
         return {
             ...restaurant,
             totalOrders: restaurantTransactions.length,
             totalRevenue,
+            cancellationRate,
         }
     });
-  }, [restaurants, transactions]);
+  }, [restaurants, transactions, orders]);
 
   const handleViewDashboard = (restaurantId: string) => {
     // This is a placeholder. In a real app you'd likely want to do something
@@ -60,6 +68,7 @@ export function RestaurantTable({ restaurants, transactions }: { restaurants: Re
             <TableHead>Status</TableHead>
             <TableHead>Total Transactions</TableHead>
             <TableHead>Total Revenue</TableHead>
+            <TableHead>Cancellation Rate</TableHead>
             <TableHead>
               <span className="sr-only">Actions</span>
             </TableHead>
@@ -76,6 +85,7 @@ export function RestaurantTable({ restaurants, transactions }: { restaurants: Re
               </TableCell>
               <TableCell>{restaurant.totalOrders}</TableCell>
               <TableCell>${restaurant.totalRevenue.toFixed(2)}</TableCell>
+              <TableCell>{restaurant.cancellationRate.toFixed(1)}%</TableCell>
               <TableCell>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>

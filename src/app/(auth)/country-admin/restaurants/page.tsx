@@ -1,11 +1,10 @@
-
 "use client";
 
 import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Country, Transaction, Restaurant } from '@/lib/types';
+import type { Country, Transaction, Restaurant, Order } from '@/lib/types';
 import { RestaurantTable } from '../components/restaurant-table';
 import { Utensils, BaggageClaim } from 'lucide-react';
 import { db } from '@/lib/firebase';
@@ -25,6 +24,7 @@ export default function CountryRestaurantsPage() {
   const [country, setCountry] = useState<Country | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [countryTransactions, setCountryTransactions] = useState<Transaction[]>([]);
+  const [countryOrders, setCountryOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<OrderTypeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
@@ -50,17 +50,31 @@ export default function CountryRestaurantsPage() {
         const restaurantIds = countryRestaurants.map(r => r.id);
         if (restaurantIds.length > 0) {
             const transactionPromises = [];
+            const orderPromises = [];
             for (let i = 0; i < restaurantIds.length; i += 30) {
                 const batchIds = restaurantIds.slice(i, i + 30);
                 const transactionsQuery = query(collection(db, 'transactions'), where('restaurantId', 'in', batchIds));
                 transactionPromises.push(getDocs(transactionsQuery));
+
+                const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', batchIds));
+                orderPromises.push(getDocs(ordersQuery));
             }
 
-            const transactionSnapshots = await Promise.all(transactionPromises);
+            const [transactionSnapshots, orderSnapshots] = await Promise.all([
+              Promise.all(transactionPromises),
+              Promise.all(orderPromises)
+            ]);
+            
             const currentCountryTransactions = transactionSnapshots.flatMap(snapshot => 
                 snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Transaction[]
             );
             setCountryTransactions(currentCountryTransactions);
+
+            const currentCountryOrders = orderSnapshots.flatMap(snapshot => 
+              snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
+            );
+            setCountryOrders(currentCountryOrders);
+
 
             const dineInTransactions = currentCountryTransactions.filter(t => t.orderType === 'dine-in');
             const takeAwayTransactions = currentCountryTransactions.filter(t => t.orderType === 'take-away');
@@ -73,6 +87,7 @@ export default function CountryRestaurantsPage() {
         } else {
           setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
           setCountryTransactions([]);
+          setCountryOrders([]);
         }
       }
     } catch(e) {
@@ -167,7 +182,7 @@ export default function CountryRestaurantsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                  <RestaurantTable restaurants={restaurants} transactions={countryTransactions} />
+                  <RestaurantTable restaurants={restaurants} transactions={countryTransactions} orders={countryOrders} />
               </CardContent>
           </Card>
       </>
