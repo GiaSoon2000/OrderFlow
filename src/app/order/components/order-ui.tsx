@@ -56,6 +56,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
   const [loadingMenu, setLoadingMenu] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
 
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
@@ -68,44 +69,54 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     setScreen('setup');
   }, []);
 
-  useEffect(() => {
-    const fetchMenu = async () => {
-      setLoadingMenu(true);
-      try {
-        const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', restaurant.id));
-        const menuSnapshot = await getDocs(menuQuery);
-        if (menuSnapshot.empty) throw new Error("Menu not found");
+  const fetchMenu = useCallback(async () => {
+    setLoadingMenu(true);
+    try {
+      const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', restaurant.id));
+      const menuSnapshot = await getDocs(menuQuery);
+      if (menuSnapshot.empty) {
+        console.warn("Menu not found for restaurant:", restaurant.id);
+        setCategories([]);
+        setItems([]);
+        return;
+      };
 
-        const menuId = menuSnapshot.docs[0].id;
-        const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId));
-        const catSnapshot = await getDocs(catQuery);
-        const fetchedCategories = catSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuCategory[];
-        setCategories(fetchedCategories);
+      const menuId = menuSnapshot.docs[0].id;
+      const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId));
+      const catSnapshot = await getDocs(catQuery);
+      const fetchedCategories = catSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuCategory[];
+      setCategories(fetchedCategories);
 
-        const catIds = fetchedCategories.map(c => c.id);
-        if (catIds.length > 0) {
-          const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', catIds));
-          const itemsSnapshot = await getDocs(itemsQuery);
-          const fetchedItems = itemsSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuItem[];
-          setItems(fetchedItems);
-        }
-      } catch (error) {
-        console.error("Error fetching menu:", error);
-        toast({ variant: 'destructive', title: 'Could not load menu' });
-      } finally {
-        setLoadingMenu(false);
+      const catIds = fetchedCategories.map(c => c.id);
+      if (catIds.length > 0) {
+        const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', catIds));
+        const itemsSnapshot = await getDocs(itemsQuery);
+        const fetchedItems = itemsSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuItem[];
+        setItems(fetchedItems);
+      } else {
+        setItems([]);
       }
-    };
-    fetchMenu();
+    } catch (error) {
+      console.error("Error fetching menu:", error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not load the menu. Please try again later.' });
+    } finally {
+      setLoadingMenu(false);
+    }
   }, [restaurant.id, toast]);
+  
+  useEffect(() => {
+    fetchMenu();
+  }, [fetchMenu]);
 
   useEffect(() => {
-    if (items.length === 0) return; // Don't run listener until menu items are loaded
+    if (items.length === 0 && !loadingMenu) return; // Don't run listener until menu items are loaded or we confirm there are none.
 
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
-      where('tableId', '==', tableId)
+      where('tableId', '==', tableId),
+      orderBy('createdAt', 'desc'),
+      limit(1)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -114,15 +125,11 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         return;
       }
       
-      const tableOrders = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        createdAt: firebaseToDate(doc.data().createdAt)
-      })) as Order[];
-
-      // Sort to find the most recent order
-      tableOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      const latestOrder = tableOrders[0];
+      const latestOrder = {
+        ...snapshot.docs[0].data(),
+        id: snapshot.docs[0].id,
+        createdAt: firebaseToDate(snapshot.docs[0].data().createdAt)
+      } as Order;
 
       setActiveOrder(latestOrder);
       setScreen('status');
@@ -132,7 +139,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       if (!isFinished) {
           const cartItemsFromOrder: CartItem[] = latestOrder.items.map(item => {
               const menuItem = items.find(mi => mi.name === item.name);
-              // Ensure menuItem is found before spreading, otherwise it can be undefined
               return menuItem ? { ...menuItem, ...item } : null;
           }).filter((item): item is CartItem => item !== null);
 
@@ -140,16 +146,15 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
           setPax(latestOrder.pax);
           setOrderType(latestOrder.orderType);
       } else {
-          // If order is finished, cart should be empty for the next order.
           setCart([]);
       }
     }, (error) => {
         console.error("Order listener error:", error);
-        toast({ variant: 'destructive', title: 'Error syncing order status.' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not sync order status.' });
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, items, startNewOrder, toast]);
+  }, [restaurant.id, tableId, items, loadingMenu, startNewOrder, toast]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -185,6 +190,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         toast({ variant: 'destructive', title: "Your cart is empty!" });
         return;
     }
+    if(isSubmitting) return;
+    setIsSubmitting(true);
 
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
@@ -205,7 +212,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 items: orderItems,
                 totalAmount: totalPrice,
                 status: 'new' as OrderStatus,
-                paymentStatus: 'paid' as const, // Assume payment is successful
+                paymentStatus: 'paid' as const,
                 createdAt: serverTimestamp(),
                 pax,
                 orderType,
@@ -216,7 +223,9 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         setScreen('status');
     } catch (e) {
         console.error("Could not save order to Firestore.", e);
-        toast({ variant: 'destructive', title: 'Error placing order.' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not place order.' });
+    } finally {
+        setIsSubmitting(false);
     }
   };
 
@@ -300,12 +309,13 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         case 'menu':
             return (
                 <>
+                {categories.length === 0 && <p className="text-muted-foreground text-center">The menu is currently unavailable.</p>}
                 {categories.sort((a,b)=>a.sortOrder-b.sortOrder).map((category) => (
                   <section key={category.id} className="mb-8">
                     <h2 className="text-2xl font-bold mb-4">{category.name}</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {items.filter((item) => item.categoryId === category.id && item.available).map((item) => (
-                        <Card key={item.id} className={cn("overflow-hidden flex flex-col", !item.available && "opacity-50")}>
+                      {items.filter((item) => item.categoryId === category.id).map((item) => (
+                        <Card key={item.id} className={cn("overflow-hidden flex flex-col", !item.available && "opacity-50 pointer-events-none")}>
                             <div className="flex-1 p-4">
                                 <div className="flex gap-4">
                                     <div className="flex-1 space-y-1">
@@ -325,7 +335,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                           <div className="p-4 pt-0 flex justify-between items-center">
                             <p className="font-bold text-lg">${item.price.toFixed(2)}</p>
                             <Button onClick={() => addToCart(item)} disabled={!item.available}>
-                              Add to Cart
+                              {item.available ? 'Add to Cart' : 'Unavailable'}
                             </Button>
                           </div>
                         </Card>
@@ -405,7 +415,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                             <span>Total</span>
                             <span>${totalPrice.toFixed(2)}</span>
                         </div>
-                        <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder}>
+                        <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder} disabled={isSubmitting}>
+                            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             {activeOrder && !isFinished(activeOrder) ? 'Update Order' : 'Place Order'}
                         </Button>
                     </div>

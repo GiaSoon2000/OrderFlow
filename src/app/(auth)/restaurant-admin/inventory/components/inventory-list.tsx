@@ -34,7 +34,7 @@ import {
   } from "@/components/ui/select"
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Pencil, Trash2, PackagePlus } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Pencil, Trash2, PackagePlus, Loader2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -42,6 +42,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import type { InventoryItem } from "@/lib/types";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Unit = 'kg' | 'liters' | 'units';
 
@@ -50,6 +51,7 @@ export function InventoryList() {
   const [inventory, setInventory] = React.useState<InventoryItem[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isStockOpen, setIsStockOpen] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [currentItem, setCurrentItem] = React.useState<InventoryItem | null>(null);
   const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
@@ -61,10 +63,10 @@ export function InventoryList() {
         const q = query(collection(db, 'inventoryItems'), where('restaurantId', '==', user.restaurantId));
         const querySnapshot = await getDocs(q);
         const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as InventoryItem[];
-        setInventory(items);
+        setInventory(items.sort((a, b) => a.name.localeCompare(b.name)));
     } catch (e) {
         console.error("Failed to load inventory from Firestore", e);
-        toast({ variant: 'destructive', title: 'Error loading inventory' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not load inventory.' });
     } finally {
         setLoading(false);
     }
@@ -91,8 +93,9 @@ export function InventoryList() {
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!user?.restaurantId) return;
+    if (!user?.restaurantId || isSubmitting) return;
 
+    setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const stock = parseInt(formData.get("stock") as string, 10);
@@ -118,44 +121,53 @@ export function InventoryList() {
             toast({ title: "Item Created", description: `Successfully created ${name}.` });
         }
         fetchData();
+        setIsFormOpen(false);
+        setCurrentItem(null);
     } catch (error) {
         console.error("Error saving inventory item:", error);
-        toast({ variant: 'destructive', title: 'Error saving item' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not save item.' });
+    } finally {
+        setIsSubmitting(false);
     }
-
-    setIsFormOpen(false);
-    setCurrentItem(null);
   };
 
   const handleStockSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!currentItem) return;
+    if (!currentItem || isSubmitting) return;
+    setIsSubmitting(true);
 
     const formData = new FormData(e.currentTarget);
     const additionalStock = parseInt(formData.get("additionalStock") as string, 10);
     
-    const wasAboveReorder = currentItem.stock > currentItem.reorderLevel;
+    if (isNaN(additionalStock)) {
+        toast({ variant: 'destructive', title: 'Invalid amount' });
+        setIsSubmitting(false);
+        return;
+    }
+
+    const wasBelowReorder = currentItem.stock <= currentItem.reorderLevel;
     const newStock = currentItem.stock + additionalStock;
-    const isNowBelowReorder = newStock <= currentItem.reorderLevel;
 
     try {
         await updateDoc(doc(db, 'inventoryItems', currentItem.id), { stock: newStock });
         fetchData();
         toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added to ${currentItem.name}.` });
-        if (wasAboveReorder && isNowBelowReorder) {
+        
+        if (wasBelowReorder && newStock > currentItem.reorderLevel) {
             toast({
-                title: "Automatic Reorder Triggered!",
-                description: `Stock for ${currentItem.name} is low. A purchase order has been created.`,
+                title: "Stock Level Restored!",
+                description: `Stock for ${currentItem.name} is now above reorder level.`,
                 variant: "default"
             });
         }
+        setIsStockOpen(false);
+        setCurrentItem(null);
     } catch (error) {
         console.error("Error updating stock:", error);
-        toast({ variant: 'destructive', title: 'Error updating stock' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not update stock.' });
+    } finally {
+        setIsSubmitting(false);
     }
-
-    setIsStockOpen(false);
-    setCurrentItem(null);
   }
 
   const handleDelete = async (item: InventoryItem) => {
@@ -165,7 +177,7 @@ export function InventoryList() {
         fetchData();
     } catch (error) {
         console.error("Error deleting item:", error);
-        toast({ variant: 'destructive', title: 'Error deleting item' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not delete item.' });
     }
   };
 
@@ -176,7 +188,16 @@ export function InventoryList() {
   }
 
   if (loading) {
-    return <p>Loading inventory...</p>
+    return (
+        <div className="space-y-4">
+            <div className="flex justify-end">
+                <Skeleton className="h-10 w-36" />
+            </div>
+            <div className="rounded-lg border">
+                <Skeleton className="h-64 w-full" />
+            </div>
+        </div>
+    )
   }
 
   return (
@@ -201,6 +222,11 @@ export function InventoryList() {
             </TableRow>
           </TableHeader>
           <TableBody>
+            {inventory.length === 0 && (
+                <TableRow>
+                    <TableCell colSpan={6} className="h-24 text-center">No inventory items found.</TableCell>
+                </TableRow>
+            )}
             {inventory.map((item) => {
                 const status = getStatus(item);
                 return (
@@ -279,7 +305,10 @@ export function InventoryList() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Changes</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Changes
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -302,7 +331,10 @@ export function InventoryList() {
                 </div>
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsStockOpen(false)}>Cancel</Button>
-                    <Button type="submit">Add Stock</Button>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Add Stock
+                    </Button>
                 </DialogFooter>
             </form>
         </DialogContent>

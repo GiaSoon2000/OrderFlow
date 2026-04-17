@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Loader2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -45,12 +45,14 @@ import { useToast } from "@/hooks/use-toast";
 import type { Country, Restaurant } from "@/lib/types";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function CountryTable() {
   const [countries, setCountries] = React.useState<Country[]>([]);
   const [allRestaurants, setAllRestaurants] = React.useState<Restaurant[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [currentCountry, setCurrentCountry] = React.useState<Country | null>(null);
   const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
@@ -58,16 +60,18 @@ export function CountryTable() {
   const fetchData = React.useCallback(async () => {
     setLoading(true);
     try {
-        const countriesSnapshot = await getDocs(collection(db, "countries"));
+        const [countriesSnapshot, restaurantsSnapshot] = await Promise.all([
+            getDocs(collection(db, "countries")),
+            getDocs(collection(db, "restaurants")),
+        ]);
         const fetchedCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
         setCountries(fetchedCountries);
 
-        const restaurantsSnapshot = await getDocs(collection(db, "restaurants"));
         const fetchedRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
         setAllRestaurants(fetchedRestaurants);
     } catch(e) {
         console.error("Failed to load data from Firestore", e);
-        toast({ variant: "destructive", title: "Error", description: "Could not load data." });
+        toast({ variant: "destructive", title: "Error", description: "Could not load country data." });
     } finally {
         setLoading(false);
     }
@@ -80,7 +84,9 @@ export function CountryTable() {
   const restaurantsPerCountry = React.useMemo(() => {
     const counts: Record<string, number> = {};
     for (const restaurant of allRestaurants) {
-        counts[restaurant.countryId] = (counts[restaurant.countryId] || 0) + 1;
+        if(restaurant.countryId) {
+            counts[restaurant.countryId] = (counts[restaurant.countryId] || 0) + 1;
+        }
     }
     return counts;
   }, [allRestaurants]);
@@ -102,34 +108,37 @@ export function CountryTable() {
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const status = formData.get("status") === 'on' ? 'active' : 'inactive';
     
     if (!name) {
       toast({ variant: 'destructive', title: 'Name is required' });
+      setIsSubmitting(false);
       return;
     }
 
     try {
       if (currentCountry) {
-        // Update
         const countryRef = doc(db, "countries", currentCountry.id);
         await updateDoc(countryRef, { name, status });
         toast({ title: "Country Updated", description: `Successfully updated ${name}.` });
       } else {
-        // Create
         await addDoc(collection(db, "countries"), { name, status });
         toast({ title: "Country Created", description: `Successfully created ${name}.` });
       }
-      fetchData(); // Re-fetch data after mutation
+      fetchData();
+      setIsFormOpen(false);
+      setCurrentCountry(null);
     } catch (error) {
       console.error("Error saving country:", error);
       toast({ variant: "destructive", title: "Database Error", description: "Could not save country." });
+    } finally {
+        setIsSubmitting(false);
     }
-
-    setIsFormOpen(false);
-    setCurrentCountry(null);
   };
 
   const confirmDelete = async () => {
@@ -148,7 +157,16 @@ export function CountryTable() {
   };
   
   if (loading) {
-    return <p>Loading countries...</p>
+    return (
+        <div className="space-y-4">
+            <div className="flex justify-end">
+                <Skeleton className="h-10 w-36" />
+            </div>
+            <div className="rounded-lg border">
+                <Skeleton className="h-64 w-full" />
+            </div>
+        </div>
+    )
   }
 
   return (
@@ -222,7 +240,10 @@ export function CountryTable() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save changes</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save changes
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

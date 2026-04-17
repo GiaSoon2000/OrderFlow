@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,6 +11,7 @@ import { Utensils, BaggageClaim } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, documentId } from 'firebase/firestore';
 import { firebaseToDate } from '@/lib/utils';
+import { useToast } from '@/hooks/use-toast';
 
 interface OrderTypeStats {
     dineInCount: number;
@@ -26,53 +27,64 @@ export default function CountryRestaurantsPage() {
   const [countryOrders, setCountryOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<OrderTypeStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
-  useEffect(() => {
-    if (user?.countryId) {
-      const fetchData = async () => {
-        setLoading(true);
-        try {
-          const countryQuery = query(collection(db, 'countries'), where(documentId(), '==', user.countryId));
-          const countrySnapshot = await getDocs(countryQuery);
-          const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
-          setCountry(currentCountry);
+  const fetchData = useCallback(async () => {
+    if (!user?.countryId) return;
+    setLoading(true);
+    try {
+      const countryQuery = query(collection(db, 'countries'), where(documentId(), '==', user.countryId));
+      const countrySnapshot = await getDocs(countryQuery);
+      const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
+      setCountry(currentCountry);
 
-          if (currentCountry) {
-            const restaurantsQuery = query(collection(db, 'restaurants'), where('countryId', '==', currentCountry.id));
-            const restaurantsSnapshot = await getDocs(restaurantsQuery);
-            const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
-            setRestaurants(countryRestaurants);
-            
-            const restaurantIds = countryRestaurants.map(r => r.id);
-            if (restaurantIds.length > 0) {
-              const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', restaurantIds));
-              const ordersSnapshot = await getDocs(ordersQuery);
-              const currentCountryOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
-              setCountryOrders(currentCountryOrders);
-
-              const dineInOrders = currentCountryOrders.filter(o => o.orderType === 'dine-in');
-              const takeAwayOrders = currentCountryOrders.filter(o => o.orderType === 'take-away');
-              setStats({
-                  dineInCount: dineInOrders.length,
-                  takeAwayCount: takeAwayOrders.length,
-                  dineInRevenue: dineInOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-                  takeAwayRevenue: takeAwayOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-              });
-            } else {
-              setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
+      if (currentCountry) {
+        const restaurantsQuery = query(collection(db, 'restaurants'), where('countryId', '==', currentCountry.id));
+        const restaurantsSnapshot = await getDocs(restaurantsQuery);
+        const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
+        setRestaurants(countryRestaurants);
+        
+        const restaurantIds = countryRestaurants.map(r => r.id);
+        if (restaurantIds.length > 0) {
+            const orderPromises = [];
+            for (let i = 0; i < restaurantIds.length; i += 30) {
+                const batchIds = restaurantIds.slice(i, i + 30);
+                const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', batchIds));
+                orderPromises.push(getDocs(ordersQuery));
             }
-          }
-        } catch(e) {
-          console.error("Error fetching restaurant data: ", e);
-        } finally {
-          setLoading(false);
+
+            const ordersSnapshots = await Promise.all(orderPromises);
+            const currentCountryOrders = ordersSnapshots.flatMap(snapshot => 
+                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
+            );
+            setCountryOrders(currentCountryOrders);
+
+            const dineInOrders = currentCountryOrders.filter(o => o.orderType === 'dine-in');
+            const takeAwayOrders = currentCountryOrders.filter(o => o.orderType === 'take-away');
+            setStats({
+                dineInCount: dineInOrders.length,
+                takeAwayCount: takeAwayOrders.length,
+                dineInRevenue: dineInOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+                takeAwayRevenue: takeAwayOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+            });
+        } else {
+          setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
+          setCountryOrders([]);
         }
       }
-      fetchData();
-    } else if (!authLoading) {
-        setLoading(false);
+    } catch(e) {
+      console.error("Error fetching restaurant data: ", e);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not load restaurant data.' });
+    } finally {
+      setLoading(false);
     }
-  }, [user, authLoading]);
+  }, [user?.countryId, toast]);
+
+  useEffect(() => {
+    if (!authLoading) {
+      fetchData();
+    }
+  }, [user, authLoading, fetchData]);
 
   const totalOrders = (stats?.dineInCount || 0) + (stats?.takeAwayCount || 0);
   const dineInPercentage = totalOrders > 0 ? ((stats?.dineInCount || 0) / totalOrders) * 100 : 0;

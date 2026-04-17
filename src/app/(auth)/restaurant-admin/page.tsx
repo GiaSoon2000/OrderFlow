@@ -25,8 +25,9 @@ import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 type TopSellingItem = {
   name: string;
@@ -42,10 +43,12 @@ export default function RestaurantAdminDashboard() {
   const [topSellingItems, setTopSellingItems] = useState<TopSellingItem[]>([]);
   const [newOrderCount, setNewOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (user?.restaurantId) {
       const fetchData = async () => {
+        setLoading(true);
         try {
           const restaurantId = user.restaurantId;
           const today = startOfToday();
@@ -71,20 +74,26 @@ export default function RestaurantAdminDashboard() {
           setTodaysOrdersCount(transactionCount);
           setAvgOrderValue(transactionCount > 0 ? revenue / transactionCount : 0);
 
-          // Query for all active orders for the restaurant
+          // Query for recent 5 active orders for the restaurant
           const ordersQuery = query(
             collection(db, 'orders'),
-            where('restaurantId', '==', restaurantId)
+            where('restaurantId', '==', restaurantId),
+            orderBy('createdAt', 'desc'),
+            limit(5)
           );
           const ordersSnapshot = await getDocs(ordersQuery);
-          const allRestaurantOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
-          
-          // Sort by date and get the most recent 5 for the "Recent Orders" table
-          allRestaurantOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-          const recentFetchedOrders = allRestaurantOrders.slice(0, 5);
-          
+          const recentFetchedOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
           setRecentOrders(recentFetchedOrders);
-          setNewOrderCount(allRestaurantOrders.filter(o => o.status === 'new').length);
+          
+          // Query for count of 'new' orders
+          const newOrdersQuery = query(
+            collection(db, 'orders'),
+            where('restaurantId', '==', restaurantId),
+            where('status', '==', 'new')
+          );
+          const newOrdersSnapshot = await getDocs(newOrdersQuery);
+          setNewOrderCount(newOrdersSnapshot.size);
+          
 
           // Calculate top selling items from today's transactions
           const itemCounts: { [key: string]: number } = {};
@@ -103,6 +112,7 @@ export default function RestaurantAdminDashboard() {
 
         } catch (error) {
           console.error("Failed to fetch dashboard data:", error);
+          toast({ variant: 'destructive', title: 'Error', description: 'Could not load dashboard data.' });
         } finally {
           setLoading(false);
         }
@@ -111,7 +121,7 @@ export default function RestaurantAdminDashboard() {
     } else if (!authLoading) {
       setLoading(false);
     }
-  }, [user, authLoading]);
+  }, [user, authLoading, toast]);
   
   if (loading || authLoading) {
     return (

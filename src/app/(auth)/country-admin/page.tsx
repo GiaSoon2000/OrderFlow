@@ -12,6 +12,7 @@ import { subDays, startOfDay } from 'date-fns';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
 import { firebaseToDate } from '@/lib/utils';
+import { useToast } from '@/hooks/use-toast';
 
 interface CountryStats {
   revenue: number;
@@ -34,13 +35,15 @@ export default function CountryAdminDashboard() {
   const [countryOrders, setCountryOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<CountryStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (user && user.countryId) {
       const fetchData = async () => {
+        setLoading(true);
         try {
           // Fetch country
-          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", user.countryId));
+          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", user.countryId!));
           const countrySnapshot = await getDocs(countryQuery);
           const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
           setCountry(currentCountry);
@@ -55,14 +58,22 @@ export default function CountryAdminDashboard() {
             const restaurantIds = countryRestaurants.map(r => r.id);
             if (restaurantIds.length === 0) {
               setStats({ revenue: 0, orders: 0, restaurantCount: 0, newCustomers: 0, revenueChange: 0, ordersChange: 0 });
-              setLoading(false);
+              setCountryOrders([]);
               return;
             }
-
-            // Fetch orders for those restaurants
-            const ordersQuery = query(collection(db, "orders"), where("restaurantId", "in", restaurantIds));
-            const ordersSnapshot = await getDocs(ordersQuery);
-            const currentCountryOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+            
+            // Fetch orders for those restaurants - using batched 'in' queries
+            const orderPromises = [];
+            for (let i = 0; i < restaurantIds.length; i += 30) {
+                const batchIds = restaurantIds.slice(i, i + 30);
+                const ordersQuery = query(collection(db, "orders"), where("restaurantId", "in", batchIds));
+                orderPromises.push(getDocs(ordersQuery));
+            }
+            
+            const ordersSnapshots = await Promise.all(orderPromises);
+            const currentCountryOrders = ordersSnapshots.flatMap(snapshot => 
+                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
+            );
             setCountryOrders(currentCountryOrders);
             
             // Calculate stats for the last 30 days
@@ -90,6 +101,7 @@ export default function CountryAdminDashboard() {
           }
         } catch (error) {
             console.error("Error fetching country dashboard data:", error);
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not load dashboard data.' });
         } finally {
             setLoading(false);
         }
@@ -98,7 +110,7 @@ export default function CountryAdminDashboard() {
     } else if (!authLoading) {
         setLoading(false);
     }
-  }, [user, authLoading]);
+  }, [user, authLoading, toast]);
 
   if (loading || authLoading) {
     return (

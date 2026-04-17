@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Globe, Building, DollarSign, ListOrdered } from "lucide-react";
 import { CountryTable } from "./components/country-table";
-import type { Order, Country, Restaurant } from "@/lib/types";
+import type { Order, Country, Restaurant, Transaction } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
 import { collection, getDocs } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 interface WorldStats {
   totalRevenue: number;
@@ -23,48 +24,51 @@ interface WorldStats {
 export default function WorldAdminDashboard() {
   const [stats, setStats] = useState<WorldStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
 
   useEffect(() => {
     const fetchData = async () => {
-      try {
-        const [ordersSnapshot, countriesSnapshot, restaurantsSnapshot] = await Promise.all([
-          getDocs(collection(db, "orders")),
-          getDocs(collection(db, "countries")),
-          getDocs(collection(db, "restaurants")),
-        ]);
+        setLoading(true);
+        try {
+            const [transactionsSnapshot, countriesSnapshot, restaurantsSnapshot] = await Promise.all([
+            getDocs(collection(db, "transactions")),
+            getDocs(collection(db, "countries")),
+            getDocs(collection(db, "restaurants")),
+            ]);
 
-        const allOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
-        const allCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
-        const allRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
+            const allTransactions = transactionsSnapshot.docs.map(doc => doc.data()) as Transaction[];
+            const allCountries = countriesSnapshot.docs.map(doc => doc.data()) as Country[];
+            const allRestaurants = restaurantsSnapshot.docs.map(doc => doc.data()) as Restaurant[];
 
-        const totalRevenue = allOrders.reduce(
-          (sum, order) => sum + order.totalAmount,
-          0
-        );
-        const totalOrders = allOrders.length;
-        const activeCountries = allCountries.filter(
-          (c) => c.status === "active"
-        ).length;
-        const activeRestaurants = allRestaurants.filter(
-          (r) => r.status === "active"
-        ).length;
+            const totalRevenue = allTransactions.reduce(
+            (sum, transaction) => sum + transaction.totalAmount,
+            0
+            );
+            const totalOrders = allTransactions.length;
+            const activeCountries = allCountries.filter(
+            (c) => c.status === "active"
+            ).length;
+            const activeRestaurants = allRestaurants.filter(
+            (r) => r.status === "active"
+            ).length;
 
-        setStats({
-          totalRevenue,
-          totalOrders,
-          activeCountries,
-          totalCountries: allCountries.length,
-          activeRestaurants,
-          totalRestaurants: allRestaurants.length,
-        });
-      } catch (error) {
-        console.error("Error fetching world data:", error);
-      } finally {
-        setLoading(false);
-      }
+            setStats({
+            totalRevenue,
+            totalOrders,
+            activeCountries,
+            totalCountries: allCountries.length,
+            activeRestaurants,
+            totalRestaurants: allRestaurants.length,
+            });
+        } catch (error) {
+            console.error("Error fetching world data:", error);
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not load dashboard data.' });
+        } finally {
+            setLoading(false);
+        }
     };
     fetchData();
-  }, []);
+  }, [toast]);
 
   if (loading || !stats) {
     return (

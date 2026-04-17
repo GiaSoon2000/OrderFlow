@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { HistoryTable } from "./components/history-table";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useAuth } from '@/components/auth/auth-provider';
@@ -11,11 +11,12 @@ import { Button } from '@/components/ui/button';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
 import { cn, firebaseToDate } from '@/lib/utils';
-import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
+import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, startOfToday } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { Transaction } from '@/lib/types';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { useToast } from '@/hooks/use-toast';
 import {
   Select,
   SelectContent,
@@ -29,74 +30,76 @@ export default function TransactionHistoryPage() {
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
-  const [date, setDate] = useState<DateRange | undefined>();
+  const [date, setDate] = useState<DateRange | undefined>({
+    from: startOfToday(),
+    to: startOfToday()
+  });
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
+  const { toast } = useToast();
+
+  const fetchTransactions = useCallback(async () => {
+    if (!user?.restaurantId) return;
+    setLoading(true);
+    try {
+      const q = query(
+        collection(db, "transactions"),
+        where('restaurantId', '==', user.restaurantId)
+      );
+      const querySnapshot = await getDocs(q);
+      const restaurantTransactions = querySnapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id,
+        createdAt: firebaseToDate(doc.data().createdAt),
+      })) as Transaction[];
+      
+      restaurantTransactions.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
+      setAllTransactions(restaurantTransactions);
+    } catch (e) {
+      console.error("Failed to load transactions", e);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not load transactions.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.restaurantId, toast]);
 
   useEffect(() => {
-    if (user?.restaurantId && !authLoading) {
-      const fetchTransactions = async () => {
-        try {
-          const q = query(
-            collection(db, "transactions"),
-            where('restaurantId', '==', user.restaurantId)
-          );
-          const querySnapshot = await getDocs(q);
-          const restaurantTransactions = querySnapshot.docs.map(doc => ({
-            ...doc.data(),
-            id: doc.id,
-            createdAt: firebaseToDate(doc.data().createdAt),
-          })) as Transaction[];
-          
-          // Sort after fetching
-          restaurantTransactions.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-          setAllTransactions(restaurantTransactions);
-          setFilteredTransactions(restaurantTransactions); // Initially show all
-        } catch (e) {
-          console.error("Failed to load transactions", e);
-        } finally {
-          setLoading(false);
-        }
-      }
+    if (!authLoading) {
       fetchTransactions();
-    } else if (!authLoading) {
-        setLoading(false);
     }
-  }, [user, authLoading]);
+  }, [user, authLoading, fetchTransactions]);
   
-  useEffect(() => {
-    const revenue = filteredTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
-    setTotalRevenue(revenue);
-  }, [filteredTransactions]);
-
-  const filterTransactionsByDate = (range: DateRange | undefined) => {
+  const filterAndCalculate = useCallback((range: DateRange | undefined) => {
     setDate(range); // Set the date for the UI
-    if (!range?.from) {
-      setFilteredTransactions(allTransactions);
-      return;
+    let transactionsToFilter = allTransactions;
+
+    if (range?.from) {
+        const fromDate = range.from;
+        const toDate = range.to ? new Date(range.to.setHours(23, 59, 59, 999)) : new Date(range.from.setHours(23, 59, 59, 999));
+        
+        transactionsToFilter = allTransactions.filter(transaction => {
+          const transactionDate = transaction.createdAt;
+          return transactionDate >= fromDate && transactionDate <= toDate;
+        });
     }
-    const fromDate = range.from;
-    const toDate = range.to ? new Date(range.to.setHours(23, 59, 59, 999)) : new Date(range.from.setHours(23, 59, 59, 999));
-    
-    const filtered = allTransactions.filter(transaction => {
-      const transactionDate = transaction.createdAt;
-      return transactionDate >= fromDate && transactionDate <= toDate;
-    });
 
-    setFilteredTransactions(filtered);
-  };
+    setFilteredTransactions(transactionsToFilter);
+    const revenue = transactionsToFilter.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
+    setTotalRevenue(revenue);
 
-  const handleGenerateReport = () => {
-    // This function can now be used for other reporting actions if needed,
-    // as filtering is now tied to date selection.
-    // For now, we ensure the current date state is applied.
-    filterTransactionsByDate(date);
-  };
+  }, [allTransactions]);
+
+  useEffect(() => {
+    if (allTransactions.length > 0) {
+      filterAndCalculate(date);
+    }
+  }, [allTransactions, date, filterAndCalculate]);
 
   const handlePresetChange = (value: string) => {
     const now = new Date();
     let newDateRange: DateRange | undefined;
-    if (value === "this-month") {
+    if (value === "today") {
+      newDateRange = { from: startOfToday(), to: startOfToday() };
+    } else if (value === "this-month") {
       newDateRange = { from: startOfMonth(now), to: endOfMonth(now) };
     } else if (value === "last-month") {
       const lastMonth = subDays(startOfMonth(now), 1);
@@ -106,7 +109,7 @@ export default function TransactionHistoryPage() {
     } else if (value === "all-time") {
       newDateRange = undefined;
     }
-    filterTransactionsByDate(newDateRange);
+    setDate(newDateRange);
   };
 
   return (
@@ -158,16 +161,17 @@ export default function TransactionHistoryPage() {
                         mode="range"
                         defaultMonth={date?.from}
                         selected={date}
-                        onSelect={filterTransactionsByDate}
+                        onSelect={setDate}
                         numberOfMonths={2}
                       />
                     </PopoverContent>
                   </Popover>
-                  <Select onValueChange={handlePresetChange}>
+                  <Select onValueChange={handlePresetChange} defaultValue="today">
                     <SelectTrigger className="w-full sm:w-[180px]">
                         <SelectValue placeholder="Or select a preset" />
                     </SelectTrigger>
                     <SelectContent>
+                        <SelectItem value="today">Today</SelectItem>
                         <SelectItem value="this-month">This Month</SelectItem>
                         <SelectItem value="last-month">Last Month</SelectItem>
                         <SelectItem value="this-year">This Year</SelectItem>
@@ -176,7 +180,6 @@ export default function TransactionHistoryPage() {
                   </Select>
                 </div>
               </div>
-              <Button onClick={handleGenerateReport} className="w-full md:w-auto">Generate Report</Button>
           </div>
 
           {loading || authLoading ? (

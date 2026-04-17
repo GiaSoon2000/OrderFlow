@@ -31,12 +31,14 @@ import { generateMenuItemDescription } from '@/ai/flows/menu-item-description-ge
 import { useAuth } from '@/components/auth/auth-provider';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, addDoc, updateDoc, doc } from 'firebase/firestore';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export function MenuEditor() {
     const { user } = useAuth();
     const [categories, setCategories] = useState<MenuCategory[]>([]);
     const [items, setItems] = useState<MenuItem[]>([]);
     const [isFormOpen, setIsFormOpen] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [currentItem, setCurrentItem] = useState<MenuItem | null>(null);
     const [isGenerating, setIsGenerating] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -53,7 +55,8 @@ export function MenuEditor() {
             const menuSnapshot = await getDocs(menuQuery);
             if (menuSnapshot.empty) {
                 console.warn("No menu found for this restaurant");
-                setLoading(false);
+                setCategories([]);
+                setItems([]);
                 return;
             }
             const menu = { ...menuSnapshot.docs[0].data(), id: menuSnapshot.docs[0].id };
@@ -72,6 +75,8 @@ export function MenuEditor() {
                 const itemsSnapshot = await getDocs(itemsQuery);
                 const fetchedItems = itemsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuItem[];
                 setItems(fetchedItems);
+            } else {
+                setItems([]);
             }
         } catch (e) {
             console.error("Failed to load menu from Firestore:", e);
@@ -103,13 +108,14 @@ export function MenuEditor() {
 
     const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        if (isSubmitting || !currentItem) return;
+
+        setIsSubmitting(true);
         const formData = new FormData(e.currentTarget);
         const name = formData.get("name") as string;
         const description = formData.get("description") as string;
         const price = parseFloat(formData.get("price") as string);
         const available = formData.get("available") === 'on';
-
-        if (!currentItem) return;
 
         try {
             if (currentItem.id) { // Edit
@@ -131,13 +137,14 @@ export function MenuEditor() {
                 toast({ title: "Item Created", description: `Successfully created ${name}.` });
             }
             fetchData();
+            setIsFormOpen(false);
+            setCurrentItem(null);
         } catch (error) {
             console.error("Error saving menu item:", error);
-            toast({ variant: 'destructive', title: 'Database Error' });
+            toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save menu item.' });
+        } finally {
+            setIsSubmitting(false);
         }
-        
-        setIsFormOpen(false);
-        setCurrentItem(null);
     };
 
     const handleGenerateDescription = async () => {
@@ -152,17 +159,26 @@ export function MenuEditor() {
             if (form) {
                 const descEl = form.elements.namedItem('description') as HTMLTextAreaElement;
                 descEl.value = result.description;
-                // Manually update the state for the AI characteristics
                 setItemDescForGen(result.description);
             }
         } catch (error) {
+            console.error("AI Generation Error:", error);
             toast({ variant: 'destructive', title: 'AI Error', description: 'Failed to generate description.' });
         } finally {
             setIsGenerating(false);
         }
     };
 
-  if (loading || !user) return <p>Loading menu...</p>;
+  if (loading || !user) {
+    return (
+        <div className="space-y-4">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-48 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-48 w-full" />
+        </div>
+    )
+  }
 
   return (
     <>
@@ -248,7 +264,10 @@ export function MenuEditor() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Changes</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Changes
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

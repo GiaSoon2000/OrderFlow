@@ -33,7 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Button } from "@/components/ui/button";
-import { MoreHorizontal, PlusCircle, User as UserIcon, Trash2 } from "lucide-react";
+import { MoreHorizontal, PlusCircle, User as UserIcon, Trash2, Loader2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -47,6 +47,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
   const { user: countryAdmin } = useAuth();
   const [admins, setAdmins] = React.useState<User[]>(initialAdmins);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [currentUser, setCurrentUser] = React.useState<User | null>(null);
   const { toast } = useToast();
 
@@ -81,14 +82,16 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!countryAdmin?.countryId) return;
+    if (!countryAdmin?.countryId || isSubmitting) return;
 
+    setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     const email = formData.get("email") as string;
     const restaurantId = formData.get("restaurantId") as string;
 
     if (!email || !restaurantId) {
         toast({ variant: 'destructive', title: 'Error', description: 'All fields are required.' });
+        setIsSubmitting(false);
         return;
     }
 
@@ -109,13 +112,14 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
             toast({ title: "Admin Created", description: `Successfully created ${email}. Note: Password setup is not implemented.` });
         }
         onAdminChange();
+        setIsFormOpen(false);
+        setCurrentUser(null);
     } catch(e) { 
         console.error("Error saving admin:", e);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not save admin details.' });
+    } finally {
+        setIsSubmitting(false);
     }
-    
-    setIsFormOpen(false);
-    setCurrentUser(null);
   };
 
   return (
@@ -138,6 +142,13 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
             </TableRow>
           </TableHeader>
           <TableBody>
+            {admins.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="h-24 text-center">
+                  No restaurant admins found.
+                </TableCell>
+              </TableRow>
+            )}
             {admins.map((admin) => (
               <TableRow key={admin.id}>
                 <TableCell className="font-medium flex items-center gap-2">
@@ -201,7 +212,10 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save Changes</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Changes
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

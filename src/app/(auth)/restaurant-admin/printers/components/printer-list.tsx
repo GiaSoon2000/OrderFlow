@@ -44,7 +44,7 @@ import {
   } from "@/components/ui/select"
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Loader2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -53,12 +53,14 @@ import type { Printer } from "@/lib/types";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function PrinterList() {
   const { user } = useAuth();
   const [printers, setPrinters] = React.useState<Printer[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [currentPrinter, setCurrentPrinter] = React.useState<Printer | null>(null);
   const [loading, setLoading] = React.useState(true);
   const { toast } = useToast();
@@ -74,7 +76,7 @@ export function PrinterList() {
         setPrinters(items);
     } catch (e) {
         console.error("Failed to load printers from Firestore", e);
-        toast({ variant: 'destructive', title: 'Error loading printers' });
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not load printers.' });
     } finally {
         setLoading(false);
     }
@@ -101,8 +103,9 @@ export function PrinterList() {
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!restaurantId) return;
+    if (!restaurantId || isSubmitting) return;
 
+    setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     const name = formData.get("name") as string;
     const ipAddress = formData.get("ipAddress") as string;
@@ -126,13 +129,14 @@ export function PrinterList() {
         toast({ title: "Printer Created", description: `Successfully created ${name}.` });
       }
       fetchData();
+      setIsFormOpen(false);
+      setCurrentPrinter(null);
     } catch (error) {
       console.error("Error saving printer:", error);
-      toast({ variant: 'destructive', title: 'Error saving printer' });
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not save printer.' });
+    } finally {
+        setIsSubmitting(false);
     }
-
-    setIsFormOpen(false);
-    setCurrentPrinter(null);
   };
 
   const confirmDelete = async () => {
@@ -143,7 +147,7 @@ export function PrinterList() {
             fetchData();
         } catch (error) {
             console.error("Error deleting printer:", error);
-            toast({ variant: 'destructive', title: 'Error deleting printer' });
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not delete printer.' });
         }
     }
     setIsAlertOpen(false);
@@ -151,7 +155,16 @@ export function PrinterList() {
   };
 
   if (loading) {
-    return <p>Loading printer configurations...</p>
+    return (
+        <div className="space-y-4">
+            <div className="flex justify-end">
+                <Skeleton className="h-10 w-32" />
+            </div>
+            <div className="rounded-lg border">
+                <Skeleton className="h-48 w-full" />
+            </div>
+        </div>
+    )
   }
 
   return (
@@ -175,6 +188,11 @@ export function PrinterList() {
             </TableRow>
           </TableHeader>
           <TableBody>
+            {printers.length === 0 && (
+                <TableRow>
+                    <TableCell colSpan={5} className="h-24 text-center">No printers configured.</TableCell>
+                </TableRow>
+            )}
             {printers.map((printer) => (
               <TableRow key={printer.id}>
                 <TableCell className="font-medium">{printer.name}</TableCell>
@@ -244,7 +262,10 @@ export function PrinterList() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-              <Button type="submit">Save changes</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save changes
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -46,6 +46,7 @@ export function QrList() {
     const [origin, setOrigin] = useState('');
     const [tables, setTables] = useState<QRTable[]>([]);
     const [loading, setLoading] = useState(true);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [isAlertOpen, setIsAlertOpen] = useState(false);
     const [currentTable, setCurrentTable] = useState<QRTable | null>(null);
@@ -62,7 +63,7 @@ export function QrList() {
         const q = query(collection(db, 'qrTables'), where('restaurantId', '==', restaurantId));
         const querySnapshot = await getDocs(q);
         const restaurantTables = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[];
-        setTables(restaurantTables);
+        setTables(restaurantTables.sort((a, b) => a.tableName.localeCompare(b.tableName)));
       } catch (error) {
         console.error("Error fetching QR tables:", error);
         toast({
@@ -96,13 +97,15 @@ export function QrList() {
     
     const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (!restaurantId) return;
+        if (!restaurantId || isSubmitting) return;
 
+        setIsSubmitting(true);
         const formData = new FormData(e.currentTarget);
         const tableName = formData.get('tableName') as string;
 
         if (!tableName) {
             toast({ variant: 'destructive', title: 'Table name is required' });
+            setIsSubmitting(false);
             return;
         }
 
@@ -121,13 +124,14 @@ export function QrList() {
                 toast({ title: 'Table Created', description: `Successfully created ${tableName}.` });
             }
             fetchTables();
+            setIsFormOpen(false);
+            setCurrentTable(null);
         } catch (error) {
             console.error("Error saving table:", error);
-            toast({ variant: 'destructive', title: 'Error saving table' });
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not save table.' });
+        } finally {
+            setIsSubmitting(false);
         }
-        
-        setIsFormOpen(false);
-        setCurrentTable(null);
     }
 
     const confirmDelete = async () => {
@@ -138,7 +142,7 @@ export function QrList() {
             fetchTables();
         } catch (error) {
             console.error("Error deleting table:", error);
-            toast({ variant: 'destructive', title: 'Error deleting table' });
+            toast({ variant: 'destructive', title: 'Error', description: 'Could not delete table.' });
         }
         setIsAlertOpen(false);
         setCurrentTable(null);
@@ -181,6 +185,7 @@ export function QrList() {
                 </Button>
             </div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {tables.length === 0 && <p className="text-muted-foreground col-span-full text-center">No tables created yet.</p>}
                 {tables.map(table => {
                     const orderUrl = getQrUrl(table);
                     const qrImageUrl = getQrImageUrl(orderUrl);
@@ -248,7 +253,10 @@ export function QrList() {
                         </div>
                         <DialogFooter>
                             <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
-                            <Button type="submit">Save</Button>
+                            <Button type="submit" disabled={isSubmitting}>
+                                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                Save
+                            </Button>
                         </DialogFooter>
                     </form>
                 </DialogContent>

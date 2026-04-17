@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Card,
   CardContent,
@@ -29,6 +29,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
 import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
 
@@ -52,19 +53,24 @@ export function OrderBoard() {
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
 
+  const fetchPrinters = useCallback(async () => {
+    if (!restaurantId) return;
+    try {
+        const printerQuery = query(collection(db, "printers"), where("restaurantId", "==", restaurantId));
+        const querySnapshot = await getDocs(printerQuery);
+        setPrinters(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[]);
+    } catch (error) {
+        console.error("Error fetching printers:", error);
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not load printer configurations.' });
+    }
+  }, [restaurantId, toast]);
+
   useEffect(() => {
     if (!restaurantId) return;
 
     setLoading(true);
-    // Fetch printers once
-    const fetchPrinters = async () => {
-        const printerQuery = query(collection(db, "printers"), where("restaurantId", "==", restaurantId));
-        const querySnapshot = await getDocs(printerQuery);
-        setPrinters(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[]);
-    };
     fetchPrinters();
 
-    // Listen for real-time order updates
     const q = query(
         collection(db, "orders"), 
         where("restaurantId", "==", restaurantId),
@@ -86,7 +92,7 @@ export function OrderBoard() {
     });
 
     return () => unsubscribe();
-  }, [restaurantId, toast]);
+  }, [restaurantId, toast, fetchPrinters]);
 
   const simulateStationPrinting = (order: Order) => {
     if (!restaurantId) return;
@@ -136,12 +142,11 @@ export function OrderBoard() {
             }
             await addDoc(collection(db, 'transactions'), transactionPayload);
             toast({ title: 'Order Completed', description: `Order #${order.id.slice(-6)} moved to transactions.` });
-            // The onSnapshot listener will automatically remove the order from the board.
         }
 
     } catch (e) {
         console.error("Failed to update status", e);
-        toast({ variant: 'destructive', title: "Error updating order status" });
+        toast({ variant: 'destructive', title: "Error", description: "Could not update order status." });
     }
   };
 
@@ -183,7 +188,19 @@ Total: $${order.totalAmount.toFixed(2)}`;
   };
 
   if (loading) {
-      return <p>Loading orders...</p>
+      return (
+        <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+            {statusColumns.map(status => (
+                <div key={status} className="flex flex-col gap-4">
+                    <h2 className="font-bold text-xl">{statusMap[status].title}</h2>
+                    <div className="space-y-4">
+                        <Skeleton className="h-40 w-full" />
+                        <Skeleton className="h-40 w-full" />
+                    </div>
+                </div>
+            ))}
+        </div>
+      )
   }
 
   const pendingOrders = orders.filter(
