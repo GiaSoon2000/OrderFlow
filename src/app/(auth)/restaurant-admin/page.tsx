@@ -21,22 +21,17 @@ import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recha
 import { Badge } from "@/components/ui/badge";
 import { DollarSign, ListOrdered, Users } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
-import type { Order } from "@/lib/types";
+import type { Order, Transaction, TopSellingItem } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 
-interface TopSellingItem {
-  name: string;
-  total: number;
-}
-
 export default function RestaurantAdminDashboard() {
   const { user, loading: authLoading } = useAuth();
   const [todaysRevenue, setTodaysRevenue] = useState(0);
-  const [todaysOrders, setTodaysOrders] = useState(0);
+  const [todaysOrdersCount, setTodaysOrdersCount] = useState(0);
   const [avgOrderValue, setAvgOrderValue] = useState(0);
   const [recentOrders, setRecentOrders] = useState<Order[]>([]);
   const [topSellingItems, setTopSellingItems] = useState<TopSellingItem[]>([]);
@@ -47,40 +42,45 @@ export default function RestaurantAdminDashboard() {
     if (user?.restaurantId) {
       const fetchData = async () => {
         try {
-          const ordersQuery = query(
-            collection(db, 'orders'), 
-            where('restaurantId', '==', user.restaurantId)
+          const restaurantId = user.restaurantId;
+          const today = startOfToday();
+
+          // Query for financial stats from 'transactions' collection
+          const transactionsQuery = query(
+            collection(db, 'transactions'), 
+            where('restaurantId', '==', restaurantId),
+            where('createdAt', '>=', today)
           );
-          const querySnapshot = await getDocs(ordersQuery);
-          const restaurantOrders = querySnapshot.docs.map(doc => ({
+          const transactionsSnapshot = await getDocs(transactionsQuery);
+          const todaysTransactions = transactionsSnapshot.docs.map(doc => ({
             ...doc.data(),
             id: doc.id,
             createdAt: firebaseToDate(doc.data().createdAt)
-          })) as Order[];
+          })) as Transaction[];
           
-          const today = startOfToday();
-          const todaysFilteredOrders = restaurantOrders.filter(o => o.createdAt >= today);
-          
-          const revenue = todaysFilteredOrders.reduce((sum, order) => sum + order.totalAmount, 0);
-          const orderCount = todaysFilteredOrders.length;
+          const revenue = todaysTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
+          const transactionCount = todaysTransactions.length;
 
           setTodaysRevenue(revenue);
-          setTodaysOrders(orderCount);
-          setAvgOrderValue(orderCount > 0 ? revenue / orderCount : 0);
-          setNewOrderCount(restaurantOrders.filter(o => o.status === 'new').length);
+          setTodaysOrdersCount(transactionCount);
+          setAvgOrderValue(transactionCount > 0 ? revenue / transactionCount : 0);
 
-          const recentOrdersQuery = query(
+          // Query for active/recent orders from 'orders' collection
+          const ordersQuery = query(
             collection(db, 'orders'),
-            where('restaurantId', '==', user.restaurantId),
+            where('restaurantId', '==', restaurantId),
             orderBy('createdAt', 'desc'),
             limit(5)
           );
-          const recentOrdersSnapshot = await getDocs(recentOrdersQuery);
-          setRecentOrders(recentOrdersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]);
+          const ordersSnapshot = await getDocs(ordersQuery);
+          const recentFetchedOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+          setRecentOrders(recentFetchedOrders);
+          setNewOrderCount(recentFetchedOrders.filter(o => o.status === 'new').length);
 
+          // Calculate top selling items from today's transactions
           const itemCounts: { [key: string]: number } = {};
-          todaysFilteredOrders.forEach(order => {
-            order.items.forEach(item => {
+          todaysTransactions.forEach(transaction => {
+            transaction.items.forEach(item => {
               itemCounts[item.name] = (itemCounts[item.name] || 0) + item.quantity;
             });
           });
@@ -91,6 +91,7 @@ export default function RestaurantAdminDashboard() {
             .slice(0, 5);
 
           setTopSellingItems(topItems);
+
         } catch (error) {
           console.error("Failed to fetch dashboard data:", error);
         } finally {
@@ -136,17 +137,17 @@ export default function RestaurantAdminDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">${todaysRevenue.toFixed(2)}</div>
-            <p className="text-xs text-muted-foreground">Based on {todaysOrders} orders</p>
+            <p className="text-xs text-muted-foreground">Based on {todaysOrdersCount} transactions</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Today's Orders</CardTitle>
+            <CardTitle className="text-sm font-medium">Today's Transactions</CardTitle>
             <ListOrdered className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">+{todaysOrders}</div>
-            <p className="text-xs text-muted-foreground">All orders placed today</p>
+            <div className="text-2xl font-bold">+{todaysOrdersCount}</div>
+            <p className="text-xs text-muted-foreground">Completed orders today</p>
           </CardContent>
         </Card>
         <Card>
@@ -156,7 +157,7 @@ export default function RestaurantAdminDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">${avgOrderValue.toFixed(2)}</div>
-            <p className="text-xs text-muted-foreground">Average across today's orders</p>
+            <p className="text-xs text-muted-foreground">Average across today's transactions</p>
           </CardContent>
         </Card>
       </div>
@@ -189,14 +190,14 @@ export default function RestaurantAdminDashboard() {
                     </TableBody>
                  </Table>
             ) : (
-                <p className="text-muted-foreground text-sm">No orders found.</p>
+                <p className="text-muted-foreground text-sm">No recent order activity.</p>
             )}
           </CardContent>
         </Card>
         <Card className="lg:col-span-3">
           <CardHeader>
             <CardTitle>Top Selling Items</CardTitle>
-            <CardDescription>Your most popular items for today.</CardDescription>
+            <CardDescription>Your most popular items from today's sales.</CardDescription>
           </CardHeader>
           <CardContent>
             {topSellingItems.length > 0 ? (

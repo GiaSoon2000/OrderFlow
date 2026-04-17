@@ -21,13 +21,13 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
-import type { Order, OrderStatus, Printer } from "@/lib/types";
+import type { Order, OrderStatus, Printer, Transaction } from "@/lib/types";
 import { Bot, Eye, Printer as PrinterIcon } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
-import { collection, query, where, onSnapshot, updateDoc, doc, getDocs } from "firebase/firestore";
+import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
@@ -68,7 +68,7 @@ export function OrderBoard() {
     const q = query(
         collection(db, "orders"), 
         where("restaurantId", "==", restaurantId),
-        where("status", "in", ["new", "accepted", "preparing", "ready", "cancelled"])
+        where("status", "in", ["new", "accepted", "preparing", "ready"])
     );
     
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
@@ -114,16 +114,31 @@ export function OrderBoard() {
     });
   };
 
-  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+  const handleUpdateStatus = async (order: Order, newStatus: OrderStatus) => {
     try {
-        const orderRef = doc(db, 'orders', orderId);
+        const orderRef = doc(db, 'orders', order.id);
         await updateDoc(orderRef, { status: newStatus });
         
         if (newStatus === 'accepted') {
-            const orderToPrint = orders.find(o => o.id === orderId);
-            if (orderToPrint) simulateStationPrinting(orderToPrint);
+            simulateStationPrinting(order);
         }
-        // No need to call loadOrders, onSnapshot will handle the update
+
+        if (newStatus === 'completed') {
+            const transactionPayload: Omit<Transaction, 'id'> = {
+                orderId: order.id,
+                restaurantId: order.restaurantId,
+                tableId: order.tableId,
+                items: order.items,
+                totalAmount: order.totalAmount,
+                createdAt: order.createdAt,
+                pax: order.pax,
+                orderType: order.orderType,
+            }
+            await addDoc(collection(db, 'transactions'), transactionPayload);
+            toast({ title: 'Order Completed', description: `Order #${order.id.slice(-6)} moved to transactions.` });
+            // The onSnapshot listener will automatically remove the order from the board.
+        }
+
     } catch (e) {
         console.error("Failed to update status", e);
         toast({ variant: 'destructive', title: "Error updating order status" });
@@ -225,7 +240,7 @@ Total: $${order.totalAmount.toFixed(2)}`;
                       {statusMap[status].next && (
                         <Button
                           className="w-full mt-2"
-                          onClick={() => handleUpdateStatus(order.id, statusMap[status].next!)}
+                          onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
                         >
                           Mark as {statusMap[statusMap[status].next!].title}
                         </Button>

@@ -13,9 +13,9 @@ import { Calendar } from '@/components/ui/calendar';
 import { cn, firebaseToDate } from '@/lib/utils';
 import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
-import type { Order } from '@/lib/types';
+import type { Transaction } from '@/lib/types';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import {
   Select,
   SelectContent,
@@ -26,68 +26,65 @@ import {
 
 export default function TransactionHistoryPage() {
   const { user, loading: authLoading } = useAuth();
-  const [allOrders, setAllOrders] = useState<Order[]>([]);
-  const [filteredOrders, setFilteredOrders] = useState<Order[]>([]);
+  const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
+  const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState<DateRange | undefined>();
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
 
   useEffect(() => {
     if (user?.restaurantId && !authLoading) {
-      const fetchOrders = async () => {
+      const fetchTransactions = async () => {
         try {
           const q = query(
-            collection(db, "orders"),
+            collection(db, "transactions"),
             where('restaurantId', '==', user.restaurantId),
-            where('status', '==', 'completed')
+            orderBy('createdAt', 'desc')
           );
           const querySnapshot = await getDocs(q);
-          const restaurantOrders = querySnapshot.docs.map(doc => ({
+          const restaurantTransactions = querySnapshot.docs.map(doc => ({
             ...doc.data(),
             id: doc.id,
             createdAt: firebaseToDate(doc.data().createdAt),
-          })) as Order[];
+          })) as Transaction[];
           
-          // Sort by most recent first on the client
-          restaurantOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
-          setAllOrders(restaurantOrders);
-          setFilteredOrders(restaurantOrders); // Initially show all
+          setAllTransactions(restaurantTransactions);
+          setFilteredTransactions(restaurantTransactions); // Initially show all
         } catch (e) {
-          console.error("Failed to load orders", e);
+          console.error("Failed to load transactions", e);
         } finally {
           setLoading(false);
         }
       }
-      fetchOrders();
+      fetchTransactions();
     } else if (!authLoading) {
         setLoading(false);
     }
   }, [user, authLoading]);
   
   useEffect(() => {
-    const revenue = filteredOrders.reduce((sum, order) => sum + order.totalAmount, 0);
+    const revenue = filteredTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
     setTotalRevenue(revenue);
-  }, [filteredOrders]);
+  }, [filteredTransactions]);
 
-  const filterOrdersByDate = (range: DateRange | undefined) => {
+  const filterTransactionsByDate = (range: DateRange | undefined) => {
     if (!range?.from) {
-      setFilteredOrders(allOrders);
+      setFilteredTransactions(allTransactions);
       return;
     }
     const fromDate = range.from;
     const toDate = range.to ? new Date(range.to.setHours(23, 59, 59, 999)) : new Date(range.from.setHours(23, 59, 59, 999));
     
-    const filtered = allOrders.filter(order => {
-      const orderDate = order.createdAt;
-      return orderDate >= fromDate && orderDate <= toDate;
+    const filtered = allTransactions.filter(transaction => {
+      const transactionDate = transaction.createdAt;
+      return transactionDate >= fromDate && transactionDate <= toDate;
     });
 
-    setFilteredOrders(filtered);
+    setFilteredTransactions(filtered);
   };
 
   const handleGenerateReport = () => {
-    filterOrdersByDate(date);
+    filterTransactionsByDate(date);
   };
 
   const handlePresetChange = (value: string) => {
@@ -104,7 +101,7 @@ export default function TransactionHistoryPage() {
       newDateRange = undefined;
     }
     setDate(newDateRange);
-    filterOrdersByDate(newDateRange);
+    filterTransactionsByDate(newDateRange);
   };
 
   return (
@@ -188,11 +185,11 @@ export default function TransactionHistoryPage() {
                     </CardHeader>
                     <CardContent>
                         <div className="text-xs text-muted-foreground">
-                            From {filteredOrders.length} completed transactions
+                            From {filteredTransactions.length} completed transactions
                         </div>
                     </CardContent>
                 </Card>
-                <HistoryTable orders={filteredOrders} />
+                <HistoryTable transactions={filteredTransactions} />
             </>
           )}
 

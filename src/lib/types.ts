@@ -15,7 +15,7 @@ export interface Country {
 }
 
 export interface Restaurant {
-  id: string;
+  id:string;
   name: string;
   countryId: string;
   address: string;
@@ -47,6 +47,7 @@ export interface MenuItem {
   available: boolean;
   imageHint: string;
   station: "kitchen" | "bar" | "dessert";
+  consumedItems?: { inventoryItemId: string; quantity: number }[];
 }
 
 export interface QRTable {
@@ -80,6 +81,19 @@ export interface Order {
   pax: number;
   orderType: OrderType;
 }
+
+export interface Transaction {
+  id: string; // The transaction ID
+  orderId: string; // The original order ID
+  restaurantId: string;
+  tableId: string;
+  items: OrderItem[];
+  totalAmount: number;
+  createdAt: Date;
+  pax: number;
+  orderType: OrderType;
+}
+
 
 export interface Printer {
   id: string;

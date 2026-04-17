@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -17,12 +18,12 @@ import {
     DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import type { Order } from "@/lib/types";
+import type { Transaction } from "@/lib/types";
 import { format } from "date-fns";
 import { Eye } from "lucide-react";
 
-export function HistoryTable({ orders }: { orders: Order[] }) {
-  if (orders.length === 0) {
+export function HistoryTable({ transactions }: { transactions: Transaction[] }) {
+  if (transactions.length === 0) {
     return <p className="text-muted-foreground text-center py-10">No completed transactions found for the selected period.</p>;
   }
 
@@ -40,13 +41,13 @@ export function HistoryTable({ orders }: { orders: Order[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {orders.map((order) => (
-            <TableRow key={order.id}>
-              <TableCell className="font-medium">#{order.id.slice(-6)}</TableCell>
-              <TableCell>{format(order.createdAt, 'Pp')}</TableCell>
-              <TableCell>{order.tableId.replace('-', ' ')}</TableCell>
-              <TableCell>{order.items.reduce((acc, item) => acc + item.quantity, 0)}</TableCell>
-              <TableCell className="text-right">${order.totalAmount.toFixed(2)}</TableCell>
+          {transactions.map((transaction) => (
+            <TableRow key={transaction.id}>
+              <TableCell className="font-medium">#{transaction.orderId.slice(-6)}</TableCell>
+              <TableCell>{format(transaction.createdAt, 'Pp')}</TableCell>
+              <TableCell>{transaction.tableId.replace('-', ' ')}</TableCell>
+              <TableCell>{transaction.items.reduce((acc, item) => acc + item.quantity, 0)}</TableCell>
+              <TableCell className="text-right">${transaction.totalAmount.toFixed(2)}</TableCell>
               <TableCell className="text-center">
                  <Dialog>
                     <DialogTrigger asChild>
@@ -54,21 +55,21 @@ export function HistoryTable({ orders }: { orders: Order[] }) {
                     </DialogTrigger>
                     <DialogContent>
                         <DialogHeader>
-                            <DialogTitle>Order #{order.id.slice(-6)}</DialogTitle>
+                            <DialogTitle>Order #{transaction.orderId.slice(-6)}</DialogTitle>
                             <DialogDescription>
-                                Details for completed order on {format(order.createdAt, 'PPP, p')}
+                                Details for completed order on {format(transaction.createdAt, 'PPP, p')}
                             </DialogDescription>
                         </DialogHeader>
                         <div className="space-y-4">
                             <div className="text-sm text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1">
-                                <span className="capitalize">Type: {order.orderType}</span>
-                                <span>Table: {order.tableId.replace('-', ' ')}</span>
-                                <span>Guests: {order.pax}</span>
+                                <span className="capitalize">Type: {transaction.orderType}</span>
+                                <span>Table: {transaction.tableId.replace('-', ' ')}</span>
+                                <span>Guests: {transaction.pax}</span>
                             </div>
                             <div className="space-y-2">
                                 <h4 className="font-semibold">Items Ordered</h4>
                                 <ul className="list-disc pl-5 space-y-1 text-sm max-h-48 overflow-y-auto">
-                                    {order.items.map((item, index) => (
+                                    {transaction.items.map((item, index) => (
                                         <li key={index}>
                                             <span className="font-bold">{item.quantity}x</span> {item.name} - ${(item.price * item.quantity).toFixed(2)}
                                         </li>
@@ -77,7 +78,7 @@ export function HistoryTable({ orders }: { orders: Order[] }) {
                             </div>
                              <div className="flex justify-between font-bold text-lg border-t pt-4">
                                 <span>Total Paid</span>
-                                <span>${order.totalAmount.toFixed(2)}</span>
+                                <span>${transaction.totalAmount.toFixed(2)}</span>
                             </div>
                         </div>
                     </DialogContent>

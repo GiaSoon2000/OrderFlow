@@ -16,6 +16,7 @@ import {
   printers,
   inventoryItems
 } from './data';
+import type { Order, MenuItem, InventoryItem, Transaction } from './types';
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -36,25 +37,83 @@ if (!firebaseConfig.projectId) {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-async function seedCollection(collectionName: string, data: any[]) {
+async function seedCollection(collectionName: string, data: any[], batch: import("@firebase/firestore").WriteBatch) {
+    console.log(`Preparing ${collectionName} for seeding...`);
+    const collectionRef = collection(db, collectionName);
+    data.forEach(item => {
+        const docRef = doc(collectionRef, item.id);
+        const { id, ...itemData } = item;
+        batch.set(docRef, itemData);
+    });
+    console.log(`  - ${data.length} documents prepared for ${collectionName}.`);
+}
+
+async function main() {
+    console.log('Starting smart database seed...');
+    const batch = writeBatch(db);
+
     try {
-        const collectionRef = collection(db, collectionName);
-        const batch = writeBatch(db);
+        // --- 1. Prepare Basic Data ---
+        await seedCollection('users', users, batch);
+        await seedCollection('countries', countries, batch);
+        await seedCollection('restaurants', restaurants, batch);
+        await seedCollection('menus', menus, batch);
+        await seedCollection('menuCategories', menuCategories, batch);
+        await seedCollection('menuItems', menuItems, batch); // Now includes consumedItems
+        await seedCollection('qrTables', qrTables, batch);
+        await seedCollection('printers', printers, batch);
+        await seedCollection('orders', orders, batch); // Seed all orders as-is for now
 
-        console.log(`Seeding ${collectionName}...`);
+        // --- 2. Process Inventory and Transactions ---
+        console.log('Preparing inventory and transactions for seeding...');
+        const inventoryStockMap = new Map<string, InventoryItem>(inventoryItems.map(item => [item.id, { ...item }]));
+        const menuItemRecipeMap = new Map<string, MenuItem>(menuItems.map(item => [item.name, item]));
+        const transactionsToSeed: Transaction[] = [];
 
-        data.forEach(item => {
-            const docRef = doc(collectionRef, item.id);
-            const { id, ...itemData } = item;
-            batch.set(docRef, itemData);
-        });
+        const completedOrders = orders.filter(o => o.status === 'completed');
+        console.log(`  - Found ${completedOrders.length} completed orders to process for inventory and transactions.`);
 
+        for (const order of completedOrders) {
+            // Create transaction
+            transactionsToSeed.push({
+                id: `txn-${order.id}`,
+                orderId: order.id,
+                restaurantId: order.restaurantId,
+                tableId: order.tableId,
+                items: order.items,
+                totalAmount: order.totalAmount,
+                createdAt: order.createdAt,
+                pax: order.pax,
+                orderType: order.orderType,
+            });
+
+            // Adjust inventory
+            for (const orderItem of order.items) {
+                const recipe = menuItemRecipeMap.get(orderItem.name)?.consumedItems;
+                if (recipe) {
+                    for (const ingredient of recipe) {
+                        const stockItem = inventoryStockMap.get(ingredient.inventoryItemId);
+                        if (stockItem) {
+                            stockItem.stock -= ingredient.quantity * orderItem.quantity;
+                        }
+                    }
+                }
+            }
+        }
+
+        const finalInventory = Array.from(inventoryStockMap.values());
+        await seedCollection('inventoryItems', finalInventory, batch);
+        await seedCollection('transactions', transactionsToSeed, batch);
+        
+        // --- 3. Commit All Changes ---
+        console.log('\nCommitting all data to Firestore...');
         await batch.commit();
-        console.log(`✅ ${collectionName} collection seeded successfully with ${data.length} documents.`);
+
+        console.log('\n✅ Database seeding completed successfully!');
+        process.exit(0);
+
     } catch (error: any) {
-        console.error(`\n❌ Error seeding ${collectionName}:`);
-        // The raw gRPC error code for NOT_FOUND is 5.
-        // The Firebase JS SDK might wrap this as 'not-found'. We'll check for both.
+        console.error(`\n❌ Error seeding database:`);
         if (error.code === 'not-found' || (error.toString && error.toString().includes('NOT_FOUND'))) {
             console.error(
     `This 'NOT_FOUND' error usually means the script can't connect to your Firestore database. Here are the most common reasons:
@@ -84,24 +143,6 @@ async function seedCollection(collectionName: string, data: any[]) {
         }
         process.exit(1);
     }
-}
-
-async function main() {
-    console.log('Starting database seed...');
-
-    await seedCollection('users', users);
-    await seedCollection('countries', countries);
-    await seedCollection('restaurants', restaurants);
-    await seedCollection('menus', menus);
-    await seedCollection('menuCategories', menuCategories);
-    await seedCollection('menuItems', menuItems);
-    await seedCollection('qrTables', qrTables);
-    await seedCollection('orders', orders);
-    await seedCollection('printers', printers);
-    await seedCollection('inventoryItems', inventoryItems);
-
-    console.log('\nDatabase seeding completed!');
-    process.exit(0);
 }
 
 main().catch(error => {
