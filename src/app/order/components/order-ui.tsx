@@ -4,7 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import {
   Sheet,
   SheetContent,
@@ -21,11 +21,12 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
-import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
+import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus, OrderItem } from '@/lib/types';
 import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { formatDistanceToNow } from 'date-fns';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -49,7 +50,8 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
 
 export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('setup');
-  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
+  const [activeOrders, setActiveOrders] = useState<Order[]>([]);
+  const [lastCompletedOrder, setLastCompletedOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [pax, setPax] = useState(1);
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
@@ -62,7 +64,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
   
   const startNewOrder = useCallback(() => {
-    setActiveOrder(null);
+    setActiveOrders([]);
+    setLastCompletedOrder(null);
     setCart([]);
     setPax(1);
     setOrderType('dine-in');
@@ -109,45 +112,39 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   }, [fetchMenu]);
 
   useEffect(() => {
-    if (items.length === 0 && !loadingMenu) return;
-
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
       where('tableId', '==', tableId)
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      if (snapshot.empty) {
-        startNewOrder();
-        return;
-      }
-      
+    const unsubscribe = onSnapshot(q, async (snapshot) => {
       const allOrdersForTable = snapshot.docs.map(doc => ({
         ...doc.data(),
         id: doc.id,
         createdAt: firebaseToDate(doc.data().createdAt)
       })) as Order[];
-
       allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      const latestOrder = allOrdersForTable[0];
 
-      setActiveOrder(latestOrder);
-      setScreen('status');
+      const currentActiveOrders = allOrdersForTable.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
+      
+      setActiveOrders(currentActiveOrders);
 
-      const isFinished = latestOrder.status === 'completed' || latestOrder.status === 'cancelled';
-
-      if (!isFinished) {
-          const cartItemsFromOrder: CartItem[] = latestOrder.items.map(item => {
-              const menuItem = items.find(mi => mi.name === item.name);
-              return menuItem ? { ...menuItem, ...item } : null;
-          }).filter((item): item is CartItem => item !== null);
-
-          setCart(cartItemsFromOrder);
-          setPax(latestOrder.pax);
-          setOrderType(latestOrder.orderType);
+      if (currentActiveOrders.length > 0) {
+        // If there are active orders, go to status screen
+        setScreen('status');
+        setPax(currentActiveOrders[0].pax);
+        setOrderType(currentActiveOrders[0].orderType);
       } else {
-          setCart([]);
+        // No active orders, check for completed ones to show final summary
+        const lastOrder = allOrdersForTable[0]; // most recent one
+        if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
+          setLastCompletedOrder(lastOrder);
+          setScreen('status'); // Stay on status screen to show final message
+        } else {
+            // No orders at all or screen is not status, go to setup
+            if(screen === 'status') startNewOrder();
+        }
       }
     }, (error) => {
         console.error("Order listener error:", error);
@@ -155,7 +152,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, items, loadingMenu, startNewOrder, toast]);
+  }, [restaurant.id, tableId, startNewOrder, toast]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -197,30 +194,21 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
 
-        if (activeOrder && activeOrder.status !== 'completed' && activeOrder.status !== 'cancelled') {
-            const orderRef = doc(db, 'orders', activeOrder.id);
-            await updateDoc(orderRef, {
-                items: orderItems,
-                totalAmount: totalPrice,
-                pax,
-                orderType
-            });
-            toast({ title: "Order Updated", description: "Your new items have been added." });
-        } else {
-            const newOrderPayload = {
-                restaurantId: restaurant.id,
-                tableId,
-                items: orderItems,
-                totalAmount: totalPrice,
-                status: 'new' as OrderStatus,
-                paymentStatus: 'paid' as const,
-                createdAt: serverTimestamp(),
-                pax,
-                orderType,
-            };
-            await addDoc(collection(db, 'orders'), newOrderPayload);
-            toast({ title: "Order Placed!", description: "Your order has been sent to the kitchen." });
-        }
+        // Always create a new order document for new items
+        const newOrderPayload = {
+            restaurantId: restaurant.id,
+            tableId,
+            items: orderItems,
+            totalAmount: totalPrice,
+            status: 'new' as OrderStatus,
+            paymentStatus: 'paid' as const, // Assuming paid
+            createdAt: serverTimestamp(),
+            pax: activeOrders[0]?.pax || pax, // Use pax from existing session or new
+            orderType: activeOrders[0]?.orderType || orderType, // Use type from existing session or new
+        };
+        await addDoc(collection(db, 'orders'), newOrderPayload);
+        toast({ title: "Order Updated", description: "Your new items have been sent to the kitchen." });
+        setCart([]); // Clear cart
         setScreen('status');
     } catch (e) {
         console.error("Could not save order to Firestore.", e);
@@ -263,26 +251,35 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                     </Card>
                 </div>
             );
-        case 'status':
-            if (!activeOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
-            const isFinished = activeOrder.status === 'completed' || activeOrder.status === 'cancelled';
+        case 'status': {
+            const hasActiveOrders = activeOrders.length > 0;
+            const displayOrder = hasActiveOrders ? activeOrders[activeOrders.length - 1] : lastCompletedOrder;
+            if (!displayOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
+
+            const allSessionItems = hasActiveOrders ? activeOrders.flatMap(o => o.items) : lastCompletedOrder?.items || [];
+            const grandTotal = hasActiveOrders ? activeOrders.reduce((sum, o) => sum + o.totalAmount, 0) : lastCompletedOrder?.totalAmount || 0;
+            const overallStatus = displayOrder.status;
+
             return (
                 <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8 text-center">
                     <Card className="w-full max-w-md">
                          <CardHeader>
                             <CardTitle className="flex justify-between items-center">
                                 <span>Your Order</span>
-                                <Badge variant="outline">#{activeOrder.id.slice(-6)}</Badge>
+                                <Badge variant="outline">{displayOrder.tableId.replace('-', ' ')}</Badge>
                             </CardTitle>
+                            <CardDescription>
+                                {formatDistanceToNow(displayOrder.createdAt, { addSuffix: true })}
+                            </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
                             <div className="flex items-center justify-center gap-3 text-xl font-semibold text-primary">
-                                {statusDisplay[activeOrder.status].icon}
-                                <span>{statusDisplay[activeOrder.status].text}</span>
+                                {statusDisplay[overallStatus].icon}
+                                <span>{statusDisplay[overallStatus].text}</span>
                             </div>
                             <ScrollArea className="h-40">
                                 <ul className="text-sm text-left space-y-1">
-                                    {activeOrder.items.map((item, index) => (
+                                    {allSessionItems.map((item: OrderItem, index: number) => (
                                         <li key={index}>
                                             <span className="font-bold">{item.quantity}x</span> {item.name}
                                         </li>
@@ -292,12 +289,12 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                             <Separator/>
                             <div className="flex justify-between font-bold text-lg">
                                 <span>Total</span>
-                                <span>${activeOrder.totalAmount.toFixed(2)}</span>
+                                <span>${grandTotal.toFixed(2)}</span>
                             </div>
 
-                            {isFinished ? (
+                            {!hasActiveOrders ? (
                                 <div className="space-y-2">
-                                    <p className="text-muted-foreground">{activeOrder.status === 'completed' ? 'Thank you for your order!' : 'This order was cancelled.'}</p>
+                                    <p className="text-muted-foreground">{overallStatus === 'completed' ? 'Thank you!' : 'This order was cancelled.'}</p>
                                     <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
                                 </div>
                             ) : (
@@ -307,6 +304,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                     </Card>
                 </div>
             )
+        }
         case 'menu':
             return (
                 <>
@@ -351,6 +349,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     }
   }
 
+  const cartButtonText = activeOrders.length > 0 ? 'Add to Order' : 'Place Order';
 
   return (
     <div className="min-h-screen bg-background">
@@ -389,7 +388,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             </SheetTrigger>
             <SheetContent>
                 <SheetHeader>
-                    <SheetTitle>Your Order</SheetTitle>
+                    <SheetTitle>Your New Items</SheetTitle>
                 </SheetHeader>
                 <ScrollArea className="h-[calc(100%-160px)] pr-4">
                     <div className="py-4 space-y-4">
@@ -413,12 +412,12 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                     <div className="w-full space-y-4">
                         <Separator />
                         <div className="flex justify-between font-bold text-xl">
-                            <span>Total</span>
+                            <span>Subtotal</span>
                             <span>${totalPrice.toFixed(2)}</span>
                         </div>
                         <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder} disabled={isSubmitting}>
                             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            {activeOrder && !isFinished(activeOrder) ? 'Update Order' : 'Place Order'}
+                            {cartButtonText}
                         </Button>
                     </div>
                 </SheetFooter>
@@ -427,8 +426,4 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       )}
     </div>
   );
-}
-
-function isFinished(order: Order): boolean {
-    return order.status === 'completed' || order.status === 'cancelled';
 }

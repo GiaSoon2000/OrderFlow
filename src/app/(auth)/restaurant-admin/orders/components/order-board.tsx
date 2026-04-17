@@ -27,7 +27,7 @@ import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
-import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc } from "firebase/firestore";
+import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc, writeBatch } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -125,28 +125,54 @@ export function OrderBoard() {
 
   const handleUpdateStatus = async (order: Order, newStatus: OrderStatus) => {
     try {
-        const orderRef = doc(db, 'orders', order.id);
-        await updateDoc(orderRef, { status: newStatus });
-        
-        if (newStatus === 'accepted') {
-            simulateStationPrinting(order);
-        }
-
         if (newStatus === 'completed') {
+            // Find all active orders for this table on the board
+            const activeOrdersForTable = orders.filter(
+                o => o.tableId === order.tableId && ["new", "accepted", "preparing", "ready"].includes(o.status)
+            );
+
+            // Aggregate data from all active orders for the table
+            const combinedItems = activeOrdersForTable.flatMap(o => o.items);
+            const grandTotal = activeOrdersForTable.reduce((sum, o) => sum + o.totalAmount, 0);
+            
+            // Use the earliest order for reference data like pax, type, and creation time
+            const firstOrder = activeOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
+            
+            // Create a single transaction with the combined data
             const transactionPayload: Omit<Transaction, 'id'> = {
-                orderId: order.id,
+                orderId: firstOrder.id, // Use the first order's ID as the main reference
                 restaurantId: order.restaurantId,
                 tableId: order.tableId,
-                items: order.items,
-                totalAmount: order.totalAmount,
-                createdAt: order.createdAt,
-                pax: order.pax,
-                orderType: order.orderType,
-            }
+                items: combinedItems,
+                totalAmount: grandTotal,
+                createdAt: firstOrder.createdAt, // Use the original order time
+                pax: firstOrder.pax,
+                orderType: firstOrder.orderType,
+            };
             await addDoc(collection(db, 'transactions'), transactionPayload);
-            toast({ title: 'Order Completed', description: `Order #${order.id.slice(-6)} moved to transactions.` });
-        }
+            
+            // Use a batch write to update all related orders to 'completed' status
+            const batch = writeBatch(db);
+            activeOrdersForTable.forEach(o => {
+                const orderRef = doc(db, 'orders', o.id);
+                batch.update(orderRef, { status: 'completed' });
+            });
+            await batch.commit();
 
+            toast({
+                title: 'Table Cleared',
+                description: `${activeOrdersForTable.length} order(s) for ${order.tableId.replace('-', ' ')} completed and moved to transactions.`
+            });
+
+        } else {
+            // For any other status change (e.g., new -> accepted), update only the single order
+            const orderRef = doc(db, 'orders', order.id);
+            await updateDoc(orderRef, { status: newStatus });
+            
+            if (newStatus === 'accepted') {
+                simulateStationPrinting(order);
+            }
+        }
     } catch (e) {
         console.error("Failed to update status", e);
         toast({ variant: 'destructive', title: "Error", description: "Could not update order status." });
