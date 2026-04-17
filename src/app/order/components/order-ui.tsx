@@ -105,8 +105,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     const q = query(
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
-      where('tableId', '==', tableId),
-      orderBy('createdAt', 'desc')
+      where('tableId', '==', tableId)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -115,11 +114,15 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         return;
       }
       
-      const latestOrder = {
-        ...snapshot.docs[0].data(),
-        id: snapshot.docs[0].id,
-        createdAt: firebaseToDate(snapshot.docs[0].data().createdAt)
-      } as Order;
+      const tableOrders = snapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id,
+        createdAt: firebaseToDate(doc.data().createdAt)
+      })) as Order[];
+
+      // Sort to find the most recent order
+      tableOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      const latestOrder = tableOrders[0];
 
       setActiveOrder(latestOrder);
       setScreen('status');
