@@ -1,3 +1,4 @@
+
 "use client";
 
 import Image from 'next/image';
@@ -6,16 +7,19 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
-import { Copy } from 'lucide-react';
-import { qrTables as allTables } from '@/lib/data';
+import { Copy, Loader2 } from 'lucide-react';
 import type { QRTable } from '@/lib/types';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 
 export function QrList() {
     const { user } = useAuth();
     const { toast } = useToast();
     const [origin, setOrigin] = useState('');
+    const [tables, setTables] = useState<QRTable[]>([]);
+    const [loading, setLoading] = useState(true);
     const restaurantId = user?.restaurantId;
 
     useEffect(() => {
@@ -23,11 +27,29 @@ export function QrList() {
         setOrigin(window.location.origin);
     }, []);
 
-    if (!restaurantId) {
-        return <p>Loading restaurant data...</p>;
-    }
+    const fetchTables = useCallback(async () => {
+      if (!restaurantId) return;
+      setLoading(true);
+      try {
+        const q = query(collection(db, 'qrTables'), where('restaurantId', '==', restaurantId));
+        const querySnapshot = await getDocs(q);
+        const restaurantTables = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[];
+        setTables(restaurantTables);
+      } catch (error) {
+        console.error("Error fetching QR tables:", error);
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description: 'Could not load QR code data.'
+        });
+      } finally {
+        setLoading(false);
+      }
+    }, [restaurantId, toast]);
 
-    const tables = allTables.filter(t => t.restaurantId === restaurantId);
+    useEffect(() => {
+        fetchTables();
+    }, [fetchTables]);
 
     const getQrUrl = (table: QRTable) => {
         if (!origin || !restaurantId) return '';
@@ -48,6 +70,18 @@ export function QrList() {
     const copyToClipboard = (text: string) => {
         navigator.clipboard.writeText(text);
         toast({ title: "Copied to clipboard!" });
+    }
+
+    if (loading) {
+        return (
+          <div className="flex justify-center items-center p-10">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        );
+    }
+    
+    if (tables.length === 0) {
+      return <p className="text-muted-foreground">No QR code tables found for this restaurant. You can add some via the seed script.</p>
     }
 
     return (

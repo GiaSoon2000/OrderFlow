@@ -25,7 +25,7 @@ import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, orderBy, limit } from "firebase/firestore";
+import { collection, query, where, getDocs } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 
 type TopSellingItem = {
@@ -71,17 +71,20 @@ export default function RestaurantAdminDashboard() {
           setTodaysOrdersCount(transactionCount);
           setAvgOrderValue(transactionCount > 0 ? revenue / transactionCount : 0);
 
-          // Query for active/recent orders from 'orders' collection
+          // Query for all active orders for the restaurant
           const ordersQuery = query(
             collection(db, 'orders'),
-            where('restaurantId', '==', restaurantId),
-            orderBy('createdAt', 'desc'),
-            limit(5)
+            where('restaurantId', '==', restaurantId)
           );
           const ordersSnapshot = await getDocs(ordersQuery);
-          const recentFetchedOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+          const allRestaurantOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
+          
+          // Sort by date and get the most recent 5 for the "Recent Orders" table
+          allRestaurantOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          const recentFetchedOrders = allRestaurantOrders.slice(0, 5);
+          
           setRecentOrders(recentFetchedOrders);
-          setNewOrderCount(recentFetchedOrders.filter(o => o.status === 'new').length);
+          setNewOrderCount(allRestaurantOrders.filter(o => o.status === 'new').length);
 
           // Calculate top selling items from today's transactions
           const itemCounts: { [key: string]: number } = {};
