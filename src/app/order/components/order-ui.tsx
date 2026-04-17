@@ -97,8 +97,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
       collection(db, 'orders'),
       where('restaurantId', '==', restaurant.id),
       where('tableId', '==', tableId),
-      where('status', '!=', 'completed'),
-      where('status', '!=', 'cancelled')
+      where('status', 'in', ['new', 'accepted', 'preparing', 'ready'])
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
