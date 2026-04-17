@@ -1,3 +1,4 @@
+
 "use client";
 
 import * as React from "react";
@@ -32,6 +33,9 @@ export function RestaurantTable({ restaurants, transactions, orders }: { restaur
   const router = useRouter();
 
   const restaurantStats: RestaurantWithStats[] = React.useMemo(() => {
+    if (!restaurants || !transactions || !orders) {
+      return [];
+    }
     return restaurants.map(restaurant => {
         const restaurantTransactions = transactions.filter(t => t.restaurantId === restaurant.id);
         const totalRevenue = restaurantTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
