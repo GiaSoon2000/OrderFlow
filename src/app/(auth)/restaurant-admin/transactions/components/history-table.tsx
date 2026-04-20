@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import type { Transaction } from "@/lib/types";
 import { format } from "date-fns";
 import { Eye } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
 export function HistoryTable({ transactions }: { transactions: Transaction[] }) {
   if (transactions.length === 0) {
@@ -35,6 +36,8 @@ export function HistoryTable({ transactions }: { transactions: Transaction[] }) 
             <TableHead>Order ID</TableHead>
             <TableHead>Date</TableHead>
             <TableHead>Table</TableHead>
+            <TableHead>Type</TableHead>
+            <TableHead>Guests</TableHead>
             <TableHead>Items</TableHead>
             <TableHead className="text-right">Amount</TableHead>
             <TableHead className="text-center">Actions</TableHead>
@@ -46,7 +49,9 @@ export function HistoryTable({ transactions }: { transactions: Transaction[] }) 
               <TableCell className="font-medium">#{transaction.orderId.slice(-6)}</TableCell>
               <TableCell>{format(transaction.createdAt, 'Pp')}</TableCell>
               <TableCell>{transaction.tableId.replace('-', ' ')}</TableCell>
-              <TableCell>{transaction.items.reduce((acc, item) => acc + item.quantity, 0)}</TableCell>
+              <TableCell><Badge variant="outline" className="capitalize">{transaction.orderType}</Badge></TableCell>
+              <TableCell className="text-center">{transaction.pax}</TableCell>
+              <TableCell className="text-center">{transaction.items.reduce((acc, item) => acc + item.quantity, 0)}</TableCell>
               <TableCell className="text-right">${transaction.totalAmount.toFixed(2)}</TableCell>
               <TableCell className="text-center">
                  <Dialog>

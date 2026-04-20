@@ -8,7 +8,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
-import { Calendar as CalendarIcon } from 'lucide-react';
+import { Calendar as CalendarIcon, Download } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
 import { cn, firebaseToDate } from '@/lib/utils';
 import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, startOfToday } from 'date-fns';
@@ -111,6 +111,60 @@ export default function TransactionHistoryPage() {
     }
     setDate(newDateRange);
   };
+  
+  const handleExport = () => {
+    if (filteredTransactions.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Data to Export',
+        description: 'There are no transactions in the selected date range.',
+      });
+      return;
+    }
+
+    const headers = ['Order ID', 'Date', 'Table', 'Items', 'Amount', 'Type', 'Guests'];
+    const csvRows = [headers.join(',')];
+
+    for (const transaction of filteredTransactions) {
+      const row = [
+        `#${transaction.orderId.slice(-6)}`,
+        `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
+        `"${transaction.tableId.replace('-', ' ')}"`,
+        transaction.items.reduce((acc, item) => acc + item.quantity, 0),
+        transaction.totalAmount.toFixed(2),
+        `"${transaction.orderType}"`,
+        transaction.pax,
+      ].map(String);
+      csvRows.push(row.join(','));
+    }
+
+    const csvString = csvRows.join('\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    
+    let filename;
+    if (date?.from) {
+        const fromDate = format(date.from, 'yyyy-MM-dd');
+        const toDate = date.to ? format(date.to, 'yyyy-MM-dd') : fromDate;
+        filename = `transaction-report_${fromDate}_to_${toDate}.csv`;
+    } else {
+        filename = 'transaction-report_all-time.csv';
+    }
+    
+    link.setAttribute('download', filename);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    
+    toast({
+        title: 'Report Generated',
+        description: `${filename} has been downloaded.`,
+    });
+  };
 
   return (
     <>
@@ -126,59 +180,62 @@ export default function TransactionHistoryPage() {
             <CardDescription>A record of all fulfilled and paid orders. Use the filters below to generate a report for a specific period.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col md:flex-row gap-4 mb-6 p-4 border rounded-lg bg-muted/50 items-center">
-              <div className="grid gap-2 flex-1 w-full">
-                <span className="text-sm font-medium">Select a preset or custom date range.</span>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        id="date"
-                        variant={"outline"}
-                        className={cn(
-                          "w-full sm:w-[300px] justify-start text-left font-normal",
-                          !date && "text-muted-foreground"
-                        )}
-                      >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {date?.from ? (
-                          date.to ? (
-                            <>
-                              {format(date.from, "LLL dd, y")} -{" "}
-                              {format(date.to, "LLL dd, y")}
-                            </>
-                          ) : (
-                            format(date.from, "LLL dd, y")
-                          )
+          <div className="flex flex-col md:flex-row gap-4 mb-6 p-4 border rounded-lg bg-muted/50 items-center justify-between">
+              <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="date"
+                      variant={"outline"}
+                      className={cn(
+                        "w-full sm:w-[300px] justify-start text-left font-normal",
+                        !date && "text-muted-foreground"
+                      )}
+                    >
+                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      {date?.from ? (
+                        date.to ? (
+                          <>
+                            {format(date.from, "LLL dd, y")} -{" "}
+                            {format(date.to, "LLL dd, y")}
+                          </>
                         ) : (
-                          <span>Pick a date range</span>
-                        )}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar
-                        initialFocus
-                        mode="range"
-                        defaultMonth={date?.from}
-                        selected={date}
-                        onSelect={setDate}
-                        numberOfMonths={2}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                  <Select onValueChange={handlePresetChange} defaultValue="today">
-                    <SelectTrigger className="w-full sm:w-[180px]">
-                        <SelectValue placeholder="Or select a preset" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="today">Today</SelectItem>
-                        <SelectItem value="this-month">This Month</SelectItem>
-                        <SelectItem value="last-month">Last Month</SelectItem>
-                        <SelectItem value="this-year">This Year</SelectItem>
-                        <SelectItem value="all-time">All Time</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                          format(date.from, "LLL dd, y")
+                        )
+                      ) : (
+                        <span>All time</span>
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      initialFocus
+                      mode="range"
+                      defaultMonth={date?.from}
+                      selected={date}
+                      onSelect={setDate}
+                      numberOfMonths={2}
+                    />
+                  </PopoverContent>
+                </Popover>
+                <Select onValueChange={handlePresetChange}>
+                  <SelectTrigger className="w-full sm:w-[180px]">
+                      <SelectValue placeholder="Or select a preset" />
+                  </SelectTrigger>
+                  <SelectContent>
+                      <SelectItem value="today">Today</SelectItem>
+                      <SelectItem value="this-month">This Month</SelectItem>
+                      <SelectItem value="last-month">Last Month</SelectItem>
+                      <SelectItem value="this-year">This Year</SelectItem>
+                      <SelectItem value="all-time">All Time</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Button onClick={handleExport} disabled={loading || authLoading || filteredTransactions.length === 0}>
+                    <Download className="mr-2 h-4 w-4" />
+                    Generate Report
+                </Button>
               </div>
           </div>
 
