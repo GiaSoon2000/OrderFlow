@@ -122,21 +122,32 @@ export default function TransactionHistoryPage() {
       return;
     }
 
-    const headers = ['Order ID', 'Date', 'Table', 'Items', 'Amount', 'Type', 'Guests'];
+    const headers = ['Order ID', 'Date', 'Table', 'Items Ordered', 'Type', 'Guests', 'Amount'];
     const csvRows = [headers.join(',')];
 
     for (const transaction of filteredTransactions) {
+      const itemsString = transaction.items
+        .map(item => `${item.quantity}x ${item.name}`)
+        .join('; ');
+
       const row = [
         `#${transaction.orderId.slice(-6)}`,
         `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
         `"${transaction.tableId.replace('-', ' ')}"`,
-        transaction.items.reduce((acc, item) => acc + item.quantity, 0),
-        transaction.totalAmount.toFixed(2),
+        `"${itemsString}"`,
         `"${transaction.orderType}"`,
         transaction.pax,
-      ].map(String);
+        transaction.totalAmount.toFixed(2),
+      ];
       csvRows.push(row.join(','));
     }
+
+    csvRows.push('');
+
+    const totalRow = new Array(headers.length).fill('');
+    totalRow[headers.length - 2] = 'Total Revenue for Period';
+    totalRow[headers.length - 1] = totalRevenue.toFixed(2);
+    csvRows.push(totalRow.join(','));
 
     const csvString = csvRows.join('\n');
     const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
