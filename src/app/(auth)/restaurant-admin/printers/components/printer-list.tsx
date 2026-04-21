@@ -245,7 +245,7 @@ export function PrinterList() {
               <div className="grid gap-2">
                 <Label htmlFor="station">Station</Label>
                 <Select name="station" defaultValue={currentPrinter?.station}>
-                    <SelectTrigger>
+                    <SelectTrigger id="station">
                         <SelectValue placeholder="Select a station" />
                     </SelectTrigger>
                     <SelectContent>

@@ -1,5 +1,5 @@
 
-import { restaurants, menus, menuCategories, menuItems } from '@/lib/data';
+import { restaurants } from '@/lib/data';
 import { OrderUI } from './components/order-ui';
 
 // This is a server component to fetch data
@@ -9,7 +9,7 @@ import { OrderUI } from './components/order-ui';
 // we will continue to use the static data files to find the restaurant,
 // and the client component `OrderUI` will fetch the dynamic menu from Firestore.
 
-export default function OrderPage({
+export default async function OrderPage({
   searchParams,
 }: {
   searchParams: { restaurantId?: string; tableId?: string };

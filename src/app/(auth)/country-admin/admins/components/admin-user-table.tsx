@@ -199,7 +199,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
                 <div className="grid gap-2">
                     <Label htmlFor="restaurantId">Restaurant</Label>
                     <Select name="restaurantId" defaultValue={currentUser?.restaurantId}>
-                        <SelectTrigger>
+                        <SelectTrigger id="restaurantId">
                             <SelectValue placeholder="Select a restaurant" />
                         </SelectTrigger>
                         <SelectContent>

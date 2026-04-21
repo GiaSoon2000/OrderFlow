@@ -284,7 +284,7 @@ export function InventoryList() {
                 <div className="grid gap-2">
                     <Label htmlFor="unit">Unit</Label>
                     <Select name="unit" defaultValue={currentItem?.unit || 'units'}>
-                        <SelectTrigger>
+                        <SelectTrigger id="unit">
                             <SelectValue placeholder="Select a unit" />
                         </SelectTrigger>
                         <SelectContent>

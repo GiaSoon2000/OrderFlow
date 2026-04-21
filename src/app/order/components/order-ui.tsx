@@ -142,7 +142,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
                 setLastCompletedOrder(lastOrder);
                 setScreen('status'); // Stay on status screen to show final message
-            } else {
+            } else if (screen !== 'menu') {
                 // No orders at all, table is clear for a new session.
                 setCart([]);
                 setScreen('setup');
@@ -231,7 +231,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     switch(screen) {
         case 'setup':
             return (
-                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8">
+                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8">
                     <Card className="w-full max-w-md">
                         <CardContent className="p-6 space-y-6">
                             <h2 className="text-2xl font-bold text-center">Welcome!</h2>
@@ -240,8 +240,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <Input id="pax" type="number" min="1" value={pax} onChange={(e) => setPax(parseInt(e.target.value, 10) || 1)} />
                             </div>
                             <div className="space-y-2">
-                                <Label>Order Type</Label>
-                                <RadioGroup defaultValue="dine-in" value={orderType} onValueChange={(value: OrderType) => setOrderType(value)}>
+                                <Label id="order-type-label">Order Type</Label>
+                                <RadioGroup aria-labelledby='order-type-label' defaultValue="dine-in" value={orderType} onValueChange={(value: OrderType) => setOrderType(value)}>
                                     <div className="flex items-center space-x-2">
                                         <RadioGroupItem value="dine-in" id="dine-in" />
                                         <Label htmlFor="dine-in">Dine-In</Label>
@@ -267,7 +267,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             const overallStatus = displayOrder.status;
 
             return (
-                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-8 text-center">
+                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8 text-center">
                     <Card className="w-full max-w-md">
                          <CardHeader>
                             <CardTitle className="flex justify-between items-center">
@@ -325,7 +325,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <div className="flex gap-4">
                                     <div className="flex-1 space-y-1">
                                         <h3 className="font-semibold text-lg">{item.name}</h3>
-                                        <p className="text-sm text-muted-foreground min-h-[40px]">{item.description}</p>
+                                        <p className="text-sm text-muted-foreground flex-1">{item.description}</p>
                                     </div>
                                      <Image
                                         alt={item.name}
@@ -367,6 +367,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 fill
                 className="object-cover"
                 data-ai-hint={heroImage.imageHint}
+                priority
             />
         )}
         <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center text-white p-4">
