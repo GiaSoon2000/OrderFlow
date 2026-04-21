@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { HistoryTable } from "./components/history-table";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useAuth } from '@/components/auth/auth-provider';
@@ -15,7 +15,7 @@ import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, star
 import type { DateRange } from 'react-day-picker';
 import type { Transaction } from '@/lib/types';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { collection, query, where, getDocs, orderBy, limit, startAfter, getAggregateFromServer, sum, type DocumentSnapshot } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
   Select,
@@ -24,11 +24,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+    Pagination,
+    PaginationContent,
+    PaginationItem,
+    PaginationNext,
+    PaginationPrevious,
+  } from "@/components/ui/pagination"
+
+const ITEMS_PER_PAGE = 10;
 
 export default function TransactionHistoryPage() {
   const { user, loading: authLoading } = useAuth();
-  const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
-  const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState<DateRange | undefined>({
     from: startOfToday(),
@@ -37,62 +45,93 @@ export default function TransactionHistoryPage() {
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
   const { toast } = useToast();
 
-  const fetchTransactions = useCallback(async () => {
-    if (!user?.restaurantId) return;
-    setLoading(true);
-    try {
-      const q = query(
-        collection(db, "transactions"),
-        where('restaurantId', '==', user.restaurantId)
-      );
-      const querySnapshot = await getDocs(q);
-      const restaurantTransactions = querySnapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        createdAt: firebaseToDate(doc.data().createdAt),
-      })) as Transaction[];
-      
-      restaurantTransactions.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
-      setAllTransactions(restaurantTransactions);
-    } catch (e) {
-      console.error("Failed to load transactions", e);
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not load transactions.' });
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.restaurantId, toast]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageQueryCursors, setPageQueryCursors] = useState<{ [page: number]: DocumentSnapshot | null }>({ 1: null });
+  const [isLastPage, setIsLastPage] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
+  // Reset pagination when date range changes
   useEffect(() => {
-    if (!authLoading) {
-      fetchTransactions();
-    }
-  }, [user, authLoading, fetchTransactions]);
-  
-  const filterAndCalculate = useCallback((range: DateRange | undefined) => {
-    setDate(range); // Set the date for the UI
-    let transactionsToFilter = allTransactions;
+    setCurrentPage(1);
+    setPageQueryCursors({ 1: null });
+  }, [date]);
 
-    if (range?.from) {
-        const fromDate = range.from;
-        const toDate = range.to ? new Date(range.to.setHours(23, 59, 59, 999)) : new Date(range.from.setHours(23, 59, 59, 999));
+  // Main data fetching effect
+  useEffect(() => {
+    if (!user?.restaurantId || authLoading) {
+      if (!authLoading) setLoading(false);
+      return;
+    }
+
+    const fetchPaginatedData = async () => {
+      setLoading(true);
+      try {
+        // Base query for pagination
+        let q = query(
+          collection(db, "transactions"),
+          where('restaurantId', '==', user.restaurantId),
+          orderBy('createdAt', 'desc')
+        );
         
-        transactionsToFilter = allTransactions.filter(transaction => {
-          const transactionDate = transaction.createdAt;
-          return transactionDate >= fromDate && transactionDate <= toDate;
+        // Base query for aggregations (revenue)
+        let revenueQuery = query(collection(db, "transactions"), where('restaurantId', '==', user.restaurantId));
+
+        // Add date filter if present
+        if (date?.from) {
+            const fromDate = date.from;
+            const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(fromDate.setHours(23, 59, 59, 999));
+            q = query(q, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
+            revenueQuery = query(revenueQuery, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
+        }
+
+        // Get total revenue for the filtered range
+        const revenueSnapshot = await getAggregateFromServer(revenueQuery, {
+            totalRevenue: sum('totalAmount')
         });
-    }
+        setTotalRevenue(revenueSnapshot.data().totalRevenue || 0);
 
-    setFilteredTransactions(transactionsToFilter);
-    const revenue = transactionsToFilter.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
-    setTotalRevenue(revenue);
+        // Add pagination cursor
+        const cursorDoc = pageQueryCursors[currentPage];
+        if (currentPage > 1 && cursorDoc) {
+          q = query(q, startAfter(cursorDoc), limit(ITEMS_PER_PAGE));
+        } else {
+          q = query(q, limit(ITEMS_PER_PAGE));
+        }
 
-  }, [allTransactions]);
+        // Execute query for current page
+        const docSnapshots = await getDocs(q);
+        const newTransactions = docSnapshots.docs.map(doc => ({
+          ...doc.data(),
+          id: doc.id,
+          createdAt: firebaseToDate(doc.data().createdAt),
+        })) as Transaction[];
+        setTransactions(newTransactions);
+        
+        // Update cursors for next page and check if it's the last one
+        const lastDoc = docSnapshots.docs[docSnapshots.docs.length - 1];
+        if (lastDoc) {
+          setPageQueryCursors(prev => ({ ...prev, [currentPage + 1]: lastDoc }));
+        }
+        setIsLastPage(docSnapshots.docs.length < ITEMS_PER_PAGE);
 
-  useEffect(() => {
-    if (allTransactions.length > 0) {
-      filterAndCalculate(date);
-    }
-  }, [allTransactions, date, filterAndCalculate]);
+      } catch (e) {
+        console.error("Failed to load transactions", e);
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not load transactions.' });
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchPaginatedData();
+  }, [user, authLoading, date, currentPage, toast]);
+
+  const handleNextPage = () => {
+    if (!isLastPage) setCurrentPage(prev => prev + 1);
+  };
+
+  const handlePrevPage = () => {
+      if (currentPage > 1) setCurrentPage(prev => prev - 1);
+  };
 
   const handlePresetChange = (value: string) => {
     const now = new Date();
@@ -112,69 +151,79 @@ export default function TransactionHistoryPage() {
     setDate(newDateRange);
   };
   
-  const handleExport = () => {
-    if (filteredTransactions.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'No Data to Export',
-        description: 'There are no transactions in the selected date range.',
-      });
-      return;
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+        let exportQuery = query(
+            collection(db, "transactions"),
+            where('restaurantId', '==', user!.restaurantId),
+            orderBy('createdAt', 'desc')
+        );
+        if (date?.from) {
+            const fromDate = date.from;
+            const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(fromDate.setHours(23, 59, 59, 999));
+            exportQuery = query(exportQuery, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
+        }
+        
+        const snapshot = await getDocs(exportQuery);
+        const transactionsToExport = snapshot.docs.map(d => ({...d.data(), createdAt: firebaseToDate(d.data().createdAt)})) as Transaction[];
+
+        if (transactionsToExport.length === 0) {
+            toast({
+              variant: 'destructive',
+              title: 'No Data to Export',
+              description: 'There are no transactions in the selected date range.',
+            });
+            return;
+        }
+
+        const headers = ['Order ID', 'Date', 'Table', 'Items Ordered', 'Type', 'Guests', 'Amount'];
+        const csvRows = [headers.join(',')];
+
+        for (const transaction of transactionsToExport) {
+            const itemsString = transaction.items.map(item => `${item.quantity}x ${item.name}`).join('; ');
+            const row = [
+                `#${transaction.orderId.slice(-6)}`,
+                `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
+                `"${transaction.tableId.replace('-', ' ')}"`,
+                `"${itemsString}"`,
+                `"${transaction.orderType}"`,
+                transaction.pax,
+                transaction.totalAmount.toFixed(2),
+            ];
+            csvRows.push(row.join(','));
+        }
+
+        csvRows.push('');
+        const totalRow = new Array(headers.length).fill('');
+        totalRow[headers.length - 2] = 'Total Revenue for Period';
+        totalRow[headers.length - 1] = totalRevenue.toFixed(2);
+        csvRows.push(totalRow.join(','));
+
+        const csvString = csvRows.join('\n');
+        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.setAttribute('href', url);
+        
+        let filename = date?.from 
+            ? `transaction-report_${format(date.from, 'yyyy-MM-dd')}_to_${date.to ? format(date.to, 'yyyy-MM-dd') : format(date.from, 'yyyy-MM-dd')}.csv`
+            : 'transaction-report_all-time.csv';
+        
+        link.setAttribute('download', filename);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        
+        toast({ title: 'Report Generated', description: `${filename} has been downloaded.` });
+
+    } catch (e) {
+      console.error("Failed to export transactions", e);
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not generate transaction report.' });
+    } finally {
+      setIsExporting(false);
     }
-
-    const headers = ['Order ID', 'Date', 'Table', 'Items Ordered', 'Type', 'Guests', 'Amount'];
-    const csvRows = [headers.join(',')];
-
-    for (const transaction of filteredTransactions) {
-      const itemsString = transaction.items
-        .map(item => `${item.quantity}x ${item.name}`)
-        .join('; ');
-
-      const row = [
-        `#${transaction.orderId.slice(-6)}`,
-        `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
-        `"${transaction.tableId.replace('-', ' ')}"`,
-        `"${itemsString}"`,
-        `"${transaction.orderType}"`,
-        transaction.pax,
-        transaction.totalAmount.toFixed(2),
-      ];
-      csvRows.push(row.join(','));
-    }
-
-    csvRows.push('');
-
-    const totalRow = new Array(headers.length).fill('');
-    totalRow[headers.length - 2] = 'Total Revenue for Period';
-    totalRow[headers.length - 1] = totalRevenue.toFixed(2);
-    csvRows.push(totalRow.join(','));
-
-    const csvString = csvRows.join('\n');
-    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-
-    const url = URL.createObjectURL(blob);
-    link.setAttribute('href', url);
-    
-    let filename;
-    if (date?.from) {
-        const fromDate = format(date.from, 'yyyy-MM-dd');
-        const toDate = date.to ? format(date.to, 'yyyy-MM-dd') : fromDate;
-        filename = `transaction-report_${fromDate}_to_${toDate}.csv`;
-    } else {
-        filename = 'transaction-report_all-time.csv';
-    }
-    
-    link.setAttribute('download', filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    
-    toast({
-        title: 'Report Generated',
-        description: `${filename} has been downloaded.`,
-    });
   };
 
   return (
@@ -243,9 +292,9 @@ export default function TransactionHistoryPage() {
                 </Select>
               </div>
               <div>
-                <Button onClick={handleExport} disabled={loading || authLoading || filteredTransactions.length === 0}>
+                <Button onClick={handleExport} disabled={loading || authLoading || isExporting}>
                     <Download className="mr-2 h-4 w-4" />
-                    Generate Report
+                    {isExporting ? "Generating..." : "Generate Report"}
                 </Button>
               </div>
           </div>
@@ -261,11 +310,31 @@ export default function TransactionHistoryPage() {
                     </CardHeader>
                     <CardContent>
                         <div className="text-xs text-muted-foreground">
-                            From {filteredTransactions.length} completed transactions
+                            Calculated across all matching transactions.
                         </div>
                     </CardContent>
                 </Card>
-                <HistoryTable transactions={filteredTransactions} />
+                <HistoryTable transactions={transactions} />
+                <div className="mt-6">
+                    <Pagination>
+                        <PaginationContent>
+                            <PaginationItem>
+                            <PaginationPrevious
+                                onClick={handlePrevPage}
+                                aria-disabled={currentPage === 1}
+                                className={currentPage === 1 ? "pointer-events-none opacity-50" : ""}
+                            />
+                            </PaginationItem>
+                            <PaginationItem>
+                            <PaginationNext
+                                onClick={handleNextPage}
+                                aria-disabled={isLastPage}
+                                className={isLastPage ? "pointer-events-none opacity-50" : ""}
+                            />
+                            </PaginationItem>
+                        </PaginationContent>
+                    </Pagination>
+                </div>
             </>
           )}
 
