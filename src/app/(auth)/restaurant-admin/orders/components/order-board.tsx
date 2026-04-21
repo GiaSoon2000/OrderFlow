@@ -32,7 +32,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
 import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc, writeBatch } from "firebase/firestore";
-import { firebaseToDate } from "@/lib/utils";
+import { firebaseToDate, cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
@@ -273,13 +273,28 @@ export function OrderBoard() {
                     <div className="space-y-2">
                         <Label>Payment Method</Label>
                         <RadioGroup value={selectedPaymentMethod} onValueChange={(v: PaymentMethod) => setSelectedPaymentMethod(v)} className="flex gap-4">
-                            <Label htmlFor="card" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                            <Label 
+                                htmlFor="card" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'card' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
                                 <RadioGroupItem value="card" id="card" className="sr-only" /> Card
                             </Label>
-                             <Label htmlFor="cash" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                             <Label 
+                                htmlFor="cash" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'cash' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
                                 <RadioGroupItem value="cash" id="cash" className="sr-only" /> Cash
                             </Label>
-                             <Label htmlFor="e-wallet" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                             <Label 
+                                htmlFor="e-wallet" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'e-wallet' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
                                 <RadioGroupItem value="e-wallet" id="e-wallet" className="sr-only" /> E-Wallet
                             </Label>
                         </RadioGroup>
