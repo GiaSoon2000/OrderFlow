@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
-import type { Order, OrderStatus, Printer, Transaction, PaymentMethod } from "@/lib/types";
+import type { Order, OrderStatus, Printer, Transaction, PaymentMethod, QRTable } from "@/lib/types";
 import { Bot, Eye, XCircle, Loader2 } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -52,6 +52,7 @@ export function OrderBoard() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [printers, setPrinters] = useState<Printer[]>([]);
+  const [tables, setTables] = useState<QRTable[]>([]);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
@@ -62,6 +63,18 @@ export function OrderBoard() {
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
+
+  const tableNameMap = useMemo(() => {
+    return tables.reduce((acc, table) => {
+        acc[table.id] = table.tableName;
+        return acc;
+    }, {} as Record<string, string>);
+  }, [tables]);
+
+  const getTableName = useCallback((tableId: string) => {
+      return tableNameMap[tableId] || tableId.replace('-', ' ');
+  }, [tableNameMap]);
+
 
   const fetchPrinters = useCallback(async () => {
     if (!restaurantId) return;
@@ -75,6 +88,19 @@ export function OrderBoard() {
     }
   }, [restaurantId, toast]);
 
+  const fetchTables = useCallback(async () => {
+    if (!restaurantId) return;
+    try {
+        const tableQuery = query(collection(db, "qrTables"), where("restaurantId", "==", restaurantId));
+        const querySnapshot = await getDocs(tableQuery);
+        setTables(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[]);
+    } catch (error) {
+        console.error("Error fetching tables:", error);
+        toast({ variant: 'destructive', title: 'Error', description: 'Could not load table data.' });
+    }
+  }, [restaurantId, toast]);
+
+
   useEffect(() => {
     if (!restaurantId) {
         setLoading(false);
@@ -83,6 +109,7 @@ export function OrderBoard() {
 
     setLoading(true);
     fetchPrinters();
+    fetchTables();
 
     const q = query(
         collection(db, "orders"), 
@@ -105,7 +132,7 @@ export function OrderBoard() {
     });
 
     return () => unsubscribe();
-  }, [restaurantId, toast, fetchPrinters]);
+  }, [restaurantId, toast, fetchPrinters, fetchTables]);
 
   const simulateStationPrinting = (order: Order) => {
     if (!restaurantId) return;
@@ -210,7 +237,7 @@ export function OrderBoard() {
 
         toast({
             title: 'Transaction Complete',
-            description: `Payment of $${grandTotal.toFixed(2)} recorded for ${firstOrder.tableId.replace('-', ' ')}.`
+            description: `Payment of $${grandTotal.toFixed(2)} recorded for ${getTableName(firstOrder.tableId)}.`
         });
         
         setIsPaymentOpen(false);
@@ -230,13 +257,13 @@ export function OrderBoard() {
     const subTotal = ordersForPayment.reduce((sum, o) => sum + o.totalAmount, 0);
     const taxAmount = subTotal * TAX_RATE;
     const total = subTotal + taxAmount;
-    const tableId = ordersForPayment[0]?.tableId.replace('-', ' ');
+    const tableName = getTableName(ordersForPayment[0]?.tableId);
 
     return (
         <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>Collect Payment for {tableId}</DialogTitle>
+                    <DialogTitle>Collect Payment for {tableName}</DialogTitle>
                     <DialogDescription>Review the receipt and select a payment method.</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">
@@ -322,7 +349,7 @@ export function OrderBoard() {
             </DialogContent>
         </Dialog>
     )
-  }, [isPaymentOpen, ordersForPayment, selectedPaymentMethod, isCompleting]);
+  }, [isPaymentOpen, ordersForPayment, selectedPaymentMethod, isCompleting, getTableName]);
 
 
   if (loading) {
@@ -368,7 +395,7 @@ export function OrderBoard() {
                   <Card key={order.id}>
                     <CardHeader>
                       <CardTitle className="flex justify-between items-center">
-                        <span>{order.tableId.replace("-", " ")}</span>
+                        <span>{getTableName(order.tableId)}</span>
                         <Badge variant="outline">
                           {formatDistanceToNow(order.createdAt, {
                             addSuffix: true,
@@ -433,7 +460,7 @@ export function OrderBoard() {
             <DialogHeader>
                 <DialogTitle>Order Details</DialogTitle>
                 <DialogDescription>
-                    Order #{selectedOrder?.id.slice(-6)} for {selectedOrder?.tableId.replace('-', ' ')}
+                    Order #{selectedOrder?.id.slice(-6)} for {getTableName(selectedOrder?.tableId || '')}
                 </DialogDescription>
             </DialogHeader>
             {selectedOrder && (
@@ -441,7 +468,7 @@ export function OrderBoard() {
                      <div className="text-sm text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1">
                         <span>Placed {formatDistanceToNow(selectedOrder.createdAt, { addSuffix: true })}</span>
                         <span className="capitalize">Type: {selectedOrder.orderType}</span>
-                        <span>Table: {selectedOrder.tableId.replace('-', ' ')}</span>
+                        <span>Table: {getTableName(selectedOrder.tableId)}</span>
                         <span>Guests: {selectedOrder.pax}</span>
                     </div>
                     <Separator />
