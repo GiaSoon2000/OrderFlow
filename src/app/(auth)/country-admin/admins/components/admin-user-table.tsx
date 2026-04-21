@@ -192,14 +192,14 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
           </DialogHeader>
           <form id="admin-user-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="email" className="text-right">Email</Label>
-                    <Input id="email" name="email" type="email" defaultValue={currentUser?.email} className="col-span-3" required />
+                <div className="grid gap-2">
+                    <Label htmlFor="email">Email</Label>
+                    <Input id="email" name="email" type="email" defaultValue={currentUser?.email} required />
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="restaurantId" className="text-right">Restaurant</Label>
+                <div className="grid gap-2">
+                    <Label htmlFor="restaurantId">Restaurant</Label>
                     <Select name="restaurantId" defaultValue={currentUser?.restaurantId}>
-                        <SelectTrigger className="col-span-3">
+                        <SelectTrigger>
                             <SelectValue placeholder="Select a restaurant" />
                         </SelectTrigger>
                         <SelectContent>

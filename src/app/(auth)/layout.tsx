@@ -75,7 +75,7 @@ export default function AuthLayout({
             <UserNav />
           </div>
         </header>
-        <main className="flex flex-1 flex-col gap-4 p-4 sm:px-6 sm:py-0 md:gap-8">
+        <main className="flex flex-1 flex-col gap-4 p-4 sm:p-6 md:gap-8">
           {children}
         </main>
       </SidebarInset>

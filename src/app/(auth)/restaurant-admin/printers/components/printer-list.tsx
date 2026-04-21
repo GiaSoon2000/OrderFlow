@@ -234,18 +234,18 @@ export function PrinterList() {
           </DialogHeader>
           <form id="printer-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="name" className="text-right">Name</Label>
-                <Input id="name" name="name" defaultValue={currentPrinter?.name} className="col-span-3" />
+              <div className="grid gap-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" name="name" defaultValue={currentPrinter?.name} />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="ipAddress" className="text-right">IP Address</Label>
-                <Input id="ipAddress" name="ipAddress" defaultValue={currentPrinter?.ipAddress} className="col-span-3" />
+              <div className="grid gap-2">
+                <Label htmlFor="ipAddress">IP Address</Label>
+                <Input id="ipAddress" name="ipAddress" defaultValue={currentPrinter?.ipAddress} />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="station" className="text-right">Station</Label>
+              <div className="grid gap-2">
+                <Label htmlFor="station">Station</Label>
                 <Select name="station" defaultValue={currentPrinter?.station}>
-                    <SelectTrigger className="col-span-3">
+                    <SelectTrigger>
                         <SelectValue placeholder="Select a station" />
                     </SelectTrigger>
                     <SelectContent>
@@ -255,8 +255,8 @@ export function PrinterList() {
                     </SelectContent>
                 </Select>
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="status" className="text-right">Status</Label>
+              <div className="flex items-center gap-4">
+                <Label htmlFor="status" >Status is Online</Label>
                 <Switch id="status" name="status" defaultChecked={currentPrinter?.status === 'online'} />
               </div>
             </div>

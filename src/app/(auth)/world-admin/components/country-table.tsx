@@ -229,12 +229,12 @@ export function CountryTable() {
           </DialogHeader>
           <form onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="name" className="text-right">Name</Label>
-                <Input id="name" name="name" defaultValue={currentCountry?.name} className="col-span-3" required />
+              <div className="grid gap-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" name="name" defaultValue={currentCountry?.name} required />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="status" className="text-right">Status</Label>
+              <div className="flex items-center gap-4">
+                <Label htmlFor="status">Status is Active</Label>
                 <Switch id="status" name="status" defaultChecked={currentCountry ? currentCountry.status === 'active' : true} />
               </div>
             </div>

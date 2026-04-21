@@ -207,7 +207,7 @@ export function MenuEditor() {
                                             {item.available ? "Available" : "Unavailable"}
                                         </Badge>
                                     </div>
-                                    <p className="text-sm text-muted-foreground h-10">{item.description}</p>
+                                    <p className="text-sm text-muted-foreground min-h-[40px]">{item.description}</p>
                                     <p className="font-semibold text-lg">${item.price.toFixed(2)}</p>
                                 </CardContent>
                                 <CardFooter>
@@ -239,26 +239,24 @@ export function MenuEditor() {
           </DialogHeader>
           <form id="menu-item-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="name" className="text-right">Name</Label>
-                <Input id="name" name="name" defaultValue={currentItem?.name} onChange={(e) => setItemNameForGen(e.target.value)} className="col-span-3" />
+              <div className="grid gap-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" name="name" defaultValue={currentItem?.name} onChange={(e) => setItemNameForGen(e.target.value)} />
               </div>
-              <div className="grid grid-cols-4 items-start gap-4">
-                <Label htmlFor="description" className="text-right pt-2">Description</Label>
-                <div className="col-span-3">
-                    <Textarea id="description" name="description" defaultValue={currentItem?.description} onChange={(e) => setItemDescForGen(e.target.value)} className="min-h-24" />
-                    <Button type="button" size="sm" variant="outline" className="mt-2" onClick={handleGenerateDescription} disabled={isGenerating}>
-                        {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                        AI Generate Description
-                    </Button>
-                </div>
+              <div className="grid gap-2">
+                <Label htmlFor="description">Description</Label>
+                <Textarea id="description" name="description" defaultValue={currentItem?.description} onChange={(e) => setItemDescForGen(e.target.value)} className="min-h-24" />
+                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={handleGenerateDescription} disabled={isGenerating}>
+                    {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+                    AI Generate Description
+                </Button>
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="price" className="text-right">Price</Label>
-                <Input id="price" name="price" type="number" step="0.01" defaultValue={currentItem?.price} className="col-span-3" />
+              <div className="grid gap-2">
+                <Label htmlFor="price">Price</Label>
+                <Input id="price" name="price" type="number" step="0.01" defaultValue={currentItem?.price} />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="available" className="text-right">Available</Label>
+              <div className="flex items-center gap-4">
+                <Label htmlFor="available">Available</Label>
                 <Switch id="available" name="available" defaultChecked={currentItem?.available ?? true} />
               </div>
             </div>

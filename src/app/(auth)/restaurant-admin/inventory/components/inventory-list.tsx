@@ -273,18 +273,18 @@ export function InventoryList() {
           </DialogHeader>
           <form id="inventory-item-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="name" className="text-right">Name</Label>
-                    <Input id="name" name="name" defaultValue={currentItem?.name} className="col-span-3" required />
+                <div className="grid gap-2">
+                    <Label htmlFor="name">Name</Label>
+                    <Input id="name" name="name" defaultValue={currentItem?.name} required />
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="stock" className="text-right">Stock</Label>
-                    <Input id="stock" name="stock" type="number" defaultValue={currentItem?.stock} className="col-span-3" required />
+                <div className="grid gap-2">
+                    <Label htmlFor="stock">Stock</Label>
+                    <Input id="stock" name="stock" type="number" defaultValue={currentItem?.stock} required />
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="unit" className="text-right">Unit</Label>
+                <div className="grid gap-2">
+                    <Label htmlFor="unit">Unit</Label>
                     <Select name="unit" defaultValue={currentItem?.unit || 'units'}>
-                        <SelectTrigger className="col-span-3">
+                        <SelectTrigger>
                             <SelectValue placeholder="Select a unit" />
                         </SelectTrigger>
                         <SelectContent>
@@ -294,13 +294,13 @@ export function InventoryList() {
                         </SelectContent>
                     </Select>
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="reorderLevel" className="text-right">Reorder At</Label>
-                    <Input id="reorderLevel" name="reorderLevel" type="number" defaultValue={currentItem?.reorderLevel} className="col-span-3" required />
+                <div className="grid gap-2">
+                    <Label htmlFor="reorderLevel">Reorder At</Label>
+                    <Input id="reorderLevel" name="reorderLevel" type="number" defaultValue={currentItem?.reorderLevel} required />
                 </div>
-                <div className="grid grid-cols-4 items-center gap-4">
-                    <Label htmlFor="supplier" className="text-right">Supplier</Label>
-                    <Input id="supplier" name="supplier" defaultValue={currentItem?.supplier} className="col-span-3" />
+                <div className="grid gap-2">
+                    <Label htmlFor="supplier">Supplier</Label>
+                    <Input id="supplier" name="supplier" defaultValue={currentItem?.supplier} />
                 </div>
             </div>
             <DialogFooter>

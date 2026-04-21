@@ -136,17 +136,17 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
           setScreen('status');
           setPax(currentActiveOrders[0].pax);
           setOrderType(currentActiveOrders[0].orderType);
-        } else {
-          // No active orders, check for completed ones to show final summary
-          const lastOrder = allOrdersForTable[0]; // most recent one
-          if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
-            setLastCompletedOrder(lastOrder);
-            setScreen('status'); // Stay on status screen to show final message
-          } else {
-              // No orders at all, table is clear for a new session.
-              setCart([]);
-              setScreen('setup');
-          }
+        } else if (screen !== 'setup') {
+            // No active orders, check for completed ones to show final summary
+            const lastOrder = allOrdersForTable[0]; // most recent one
+            if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
+                setLastCompletedOrder(lastOrder);
+                setScreen('status'); // Stay on status screen to show final message
+            } else {
+                // No orders at all, table is clear for a new session.
+                setCart([]);
+                setScreen('setup');
+            }
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
@@ -158,7 +158,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast]);
+  }, [restaurant.id, tableId, toast, screen]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -325,7 +325,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <div className="flex gap-4">
                                     <div className="flex-1 space-y-1">
                                         <h3 className="font-semibold text-lg">{item.name}</h3>
-                                        <p className="text-sm text-muted-foreground h-10">{item.description}</p>
+                                        <p className="text-sm text-muted-foreground min-h-[40px]">{item.description}</p>
                                     </div>
                                      <Image
                                         alt={item.name}

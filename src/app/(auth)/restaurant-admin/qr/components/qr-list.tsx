@@ -246,9 +246,9 @@ export function QrList() {
                     </DialogHeader>
                     <form id="qr-table-form" onSubmit={handleFormSubmit}>
                         <div className="grid gap-4 py-4">
-                            <div className="grid grid-cols-4 items-center gap-4">
-                                <Label htmlFor="tableName" className="text-right">Table Name</Label>
-                                <Input id="tableName" name="tableName" defaultValue={currentTable?.tableName} className="col-span-3" required />
+                            <div className="grid gap-2">
+                                <Label htmlFor="tableName">Table Name</Label>
+                                <Input id="tableName" name="tableName" defaultValue={currentTable?.tableName} required />
                             </div>
                         </div>
                         <DialogFooter>
