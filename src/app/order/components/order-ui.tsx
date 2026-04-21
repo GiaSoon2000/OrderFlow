@@ -50,7 +50,6 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
 
 export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('setup');
-  const [activeOrders, setActiveOrders] = useState<Order[]>([]);
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [lastCompletedOrder, setLastCompletedOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -65,7 +64,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
   
   const startNewOrder = useCallback(() => {
-    setActiveOrders([]);
     setSessionOrders([]);
     setLastCompletedOrder(null);
     setCart([]);
@@ -130,16 +128,14 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   
         const currentSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
-        const currentActiveOrders = currentSessionOrders.filter(o => o.status !== 'cancelled');
 
         setSessionOrders(currentSessionOrders);
-        setActiveOrders(currentActiveOrders);
   
         if (currentSessionOrders.length > 0) {
           if (screen === 'setup') {
             setScreen('status');
           }
-          const referenceOrder = currentActiveOrders[0] || currentSessionOrders[0];
+          const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
           if(referenceOrder) {
             setPax(referenceOrder.pax);
             setOrderType(referenceOrder.orderType);
@@ -147,13 +143,11 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         } else {
             const lastOrder = allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
             
-            if (lastOrder && (lastOrder.status === 'completed')) {
-                if (screen !== 'setup' && screen !== 'menu') {
+            if (screen !== 'setup' && screen !== 'menu') {
+                if (lastOrder && (lastOrder.status === 'completed')) {
                     setLastCompletedOrder(lastOrder);
                     setScreen('status'); 
-                }
-            } else {
-                 if (screen !== 'setup' && screen !== 'menu') {
+                } else {
                     startNewOrder();
                 }
             }
@@ -209,6 +203,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
 
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
+        
+        const hasActiveOrders = sessionOrders.some(o => o.status !== 'cancelled');
 
         const newOrderPayload = {
             restaurantId: restaurant.id,
@@ -218,11 +214,11 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             status: 'new' as OrderStatus,
             paymentStatus: 'paid' as const,
             createdAt: serverTimestamp(),
-            pax: activeOrders[0]?.pax || pax,
-            orderType: activeOrders[0]?.orderType || orderType,
+            pax: hasActiveOrders ? sessionOrders.find(o=>o.status !== 'cancelled')!.pax : pax,
+            orderType: hasActiveOrders ? sessionOrders.find(o=>o.status !== 'cancelled')!.orderType : orderType,
         };
         await addDoc(collection(db, 'orders'), newOrderPayload);
-        toast({ title: "Order Updated", description: "Your new items have been sent to the kitchen." });
+        toast({ title: hasActiveOrders ? "Order Updated" : "Order Placed", description: "Your items have been sent to the kitchen." });
         setCart([]);
         setScreen('status');
     } catch (e) {
@@ -268,7 +264,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             );
         case 'status': {
             const hasSessionOrders = sessionOrders.length > 0;
-            const hasActiveOrders = activeOrders.length > 0;
+            const activeOrders = sessionOrders.filter(o => o.status !== 'cancelled' && o.status !== 'completed');
 
             if (!hasSessionOrders) {
                 if (!lastCompletedOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
@@ -276,37 +272,15 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 return (
                     <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8 text-center">
                         <Card className="w-full max-w-md">
-                             <CardHeader>
-                                <CardTitle className="flex justify-between items-center">
-                                    <span>Your Order</span>
-                                    <Badge variant="outline">{lastCompletedOrder.tableId.replace('-', ' ')}</Badge>
-                                </CardTitle>
+                            <CardHeader>
+                                <CardTitle>Your order is complete!</CardTitle>
                                 <CardDescription>
-                                    {formatDistanceToNow(lastCompletedOrder.createdAt, { addSuffix: true })}
+                                    Thank you for your visit.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-4">
-                                <div className="flex items-center justify-center gap-3 text-xl font-semibold text-primary">
-                                    {statusDisplay['completed'].icon}
-                                    <span>{statusDisplay['completed'].text}</span>
-                                </div>
-                                <ScrollArea className="h-40">
-                                    <ul className="text-sm text-left space-y-1">
-                                        {lastCompletedOrder.items.map((item: OrderItem, index: number) => (
-                                            <li key={index} className="flex justify-between">
-                                                <span><span className="font-bold">{item.quantity}x</span> {item.name}</span>
-                                                <span>${(item.price * item.quantity).toFixed(2)}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </ScrollArea>
-                                <Separator/>
-                                <div className="flex justify-between font-bold text-lg">
-                                    <span>Total</span>
-                                    <span>${lastCompletedOrder.totalAmount.toFixed(2)}</span>
-                                </div>
                                 <div className="space-y-2">
-                                    <p className="text-muted-foreground">Thank you!</p>
+                                    <p className="text-muted-foreground">We hope to see you again soon.</p>
                                     <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
                                 </div>
                             </CardContent>
@@ -315,7 +289,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 );
             }
 
-            const grandTotal = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
+            const grandTotal = sessionOrders.reduce((sum, o) => o.status !== 'cancelled' ? sum + o.totalAmount : sum, 0);
 
             return (
                 <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8">
@@ -340,9 +314,16 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                             </div>
                                             <ul className="text-sm space-y-1">
                                                 {order.items.map((item, index) => (
-                                                    <li key={index} className={cn("flex justify-between", order.status === 'cancelled' && "line-through text-muted-foreground")}>
-                                                       <span><span className="font-bold">{item.quantity}x</span> {item.name}</span>
-                                                       <span>${(item.price * item.quantity).toFixed(2)}</span>
+                                                    <li key={index} className={cn("flex justify-between items-start", order.status === 'cancelled' && "line-through text-muted-foreground")}>
+                                                        <div>
+                                                            <span className="font-semibold">{item.quantity}x</span> {item.name}
+                                                            {item.quantity > 1 && (
+                                                                <div className="text-xs text-muted-foreground">
+                                                                    @ ${item.price.toFixed(2)} each
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        <div className="font-semibold">${(item.price * item.quantity).toFixed(2)}</div>
                                                     </li>
                                                 ))}
                                             </ul>
@@ -359,7 +340,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <span>${grandTotal.toFixed(2)}</span>
                             </div>
 
-                            {hasActiveOrders ? (
+                            {activeOrders.length > 0 ? (
                                 <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
                             ) : (
                                 <div className="space-y-2 text-center">
@@ -386,7 +367,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <div className="flex gap-4">
                                     <div className="flex-1 space-y-1">
                                         <h3 className="font-semibold text-lg">{item.name}</h3>
-                                        <p className="text-sm text-muted-foreground flex-1">{item.description}</p>
+                                        <p className="text-sm text-muted-foreground flex-1 min-h-10">{item.description}</p>
                                     </div>
                                      <Image
                                         alt={item.name}
@@ -416,7 +397,8 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     }
   }
 
-  const cartButtonText = activeOrders.length > 0 ? 'Add to Order' : 'Place Order';
+  const hasActiveOrders = sessionOrders.some(o => o.status !== 'cancelled' && o.status !== 'completed');
+  const cartButtonText = hasActiveOrders ? 'Add to Order' : 'Place Order';
 
   return (
     <div className="min-h-screen bg-background">
