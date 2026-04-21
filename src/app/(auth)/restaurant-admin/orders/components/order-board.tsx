@@ -131,6 +131,18 @@ export function OrderBoard() {
                 o => o.tableId === order.tableId && ["new", "accepted", "preparing", "ready"].includes(o.status)
             );
 
+            // Check if all orders for the table are ready
+            const allOrdersReady = activeOrdersForTable.every(o => o.status === 'ready');
+
+            if (!allOrdersReady) {
+                toast({
+                    variant: 'destructive',
+                    title: 'Not all orders are ready',
+                    description: "There are other orders not ready for pickup yet. Please make sure all orders for this table are 'Ready for Pickup' before marking as complete."
+                });
+                return; // Stop execution
+            }
+
             // Aggregate data from all active orders for the table
             const combinedItems = activeOrdersForTable.flatMap(o => o.items);
             const grandTotal = activeOrdersForTable.reduce((sum, o) => sum + o.totalAmount, 0);
