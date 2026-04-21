@@ -26,7 +26,6 @@ import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { formatDistanceToNow } from 'date-fns';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -127,13 +126,17 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         })) as Order[];
         allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   
+        // All orders that are not yet fully completed. This includes active, new, and cancelled orders.
         const currentSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
-
         setSessionOrders(currentSessionOrders);
-  
-        if (currentSessionOrders.length > 0) {
-          if (screen === 'setup') {
-            setScreen('status');
+
+        // This determines if the session requires user to stay on status page.
+        const isSessionTrulyActive = currentSessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
+
+        if (isSessionTrulyActive) {
+          // An order is in progress, force user to the status screen.
+          if (screen !== 'status') {
+              setScreen('status');
           }
           const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
           if(referenceOrder) {
@@ -141,16 +144,21 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             setOrderType(referenceOrder.orderType);
           }
         } else {
+          // Session is NOT active. All non-completed orders are cancelled, or there are no non-completed orders at all.
+          // Let the user start a new order if they are on setup/menu.
+          if (['setup', 'menu'].includes(screen)) {
+            // Do nothing, let the user proceed with starting a new order.
+          } else {
+            // User is not starting a new order, so show them the final state of the last session.
             const lastOrder = allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-            
-            if (screen !== 'setup' && screen !== 'menu') {
-                if (lastOrder && (lastOrder.status === 'completed')) {
-                    setLastCompletedOrder(lastOrder);
-                    setScreen('status'); 
-                } else {
-                    startNewOrder();
-                }
+            if (lastOrder) {
+              setLastCompletedOrder(lastOrder); // For the 'thank you' message
+              setScreen('status'); 
+            } else {
+              // No orders ever for this table. Go to setup.
+              startNewOrder();
             }
+          }
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
@@ -264,7 +272,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             );
         case 'status': {
             const hasSessionOrders = sessionOrders.length > 0;
-            const activeOrders = sessionOrders.filter(o => o.status !== 'cancelled' && o.status !== 'completed');
+            const activeOrders = sessionOrders.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
             if (!hasSessionOrders) {
                 if (!lastCompletedOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
@@ -477,3 +485,5 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     </div>
   );
 }
+
+    
