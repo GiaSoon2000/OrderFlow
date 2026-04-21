@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
@@ -15,7 +14,7 @@ import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, star
 import type { DateRange } from 'react-day-picker';
 import type { Transaction } from '@/lib/types';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
   Select,
@@ -57,8 +56,7 @@ export default function TransactionHistoryPage() {
       try {
         const q = query(
           collection(db, "transactions"),
-          where('restaurantId', '==', user.restaurantId),
-          orderBy('createdAt', 'desc')
+          where('restaurantId', '==', user.restaurantId)
         );
         const docSnapshots = await getDocs(q);
         const newTransactions = docSnapshots.docs.map(doc => ({
@@ -66,6 +64,9 @@ export default function TransactionHistoryPage() {
           id: doc.id,
           createdAt: firebaseToDate(doc.data().createdAt),
         })) as Transaction[];
+
+        newTransactions.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
         setAllTransactions(newTransactions);
       } catch (e) {
         console.error("Failed to load transactions", e);
