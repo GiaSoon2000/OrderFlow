@@ -143,7 +143,7 @@ export default function TransactionHistoryPage() {
             return;
         }
 
-        const headers = ['Order ID', 'Date', 'Table', 'Type', 'Payment Method', 'Guests', 'Total Items', 'Subtotal', 'Tax Amount', 'Total Amount', 'Items Ordered'];
+        const headers = ['Order ID', 'Date', 'Table', 'Type', 'Guests', 'Items Ordered', 'Total Items', 'Payment Method', 'Subtotal', 'Tax Amount', 'Total Amount'];
         const csvRows = [headers.join(',')];
 
         for (const transaction of transactionsToExport) {
@@ -157,13 +157,13 @@ export default function TransactionHistoryPage() {
                 `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
                 `"${transaction.tableId.replace('-', ' ')}"`,
                 `"${transaction.orderType}"`,
-                `"${transaction.paymentMethod}"`,
                 transaction.pax,
+                `"${itemsString.replace(/"/g, '""')}"`,
                 totalItems,
+                `"${transaction.paymentMethod}"`,
                 subtotal.toFixed(2),
                 taxAmount.toFixed(2),
                 transaction.totalAmount.toFixed(2),
-                `"${itemsString.replace(/"/g, '""')}"`,
             ];
             csvRows.push(row.join(','));
         }
@@ -174,10 +174,10 @@ export default function TransactionHistoryPage() {
         const totalTax = totalRevenue - totalSubtotal;
 
         const totalRow = new Array(headers.length).fill('');
-        totalRow[6] = 'Period Totals:';
-        totalRow[7] = totalSubtotal.toFixed(2);
-        totalRow[8] = totalTax.toFixed(2);
-        totalRow[9] = totalRevenue.toFixed(2);
+        totalRow[7] = 'Period Totals:';
+        totalRow[8] = totalSubtotal.toFixed(2);
+        totalRow[9] = totalTax.toFixed(2);
+        totalRow[10] = totalRevenue.toFixed(2);
         csvRows.push(totalRow.join(','));
 
         const csvString = csvRows.join('\n');
