@@ -32,6 +32,7 @@ import {
   } from "@/components/ui/pagination"
 
 const ITEMS_PER_PAGE = 10;
+const TAX_RATE = 0.10;
 
 export default function TransactionHistoryPage() {
   const { user, loading: authLoading } = useAuth();
@@ -142,27 +143,41 @@ export default function TransactionHistoryPage() {
             return;
         }
 
-        const headers = ['Order ID', 'Date', 'Table', 'Items Ordered', 'Type', 'Guests', 'Amount'];
+        const headers = ['Order ID', 'Date', 'Table', 'Type', 'Payment Method', 'Guests', 'Total Items', 'Subtotal', 'Tax Amount', 'Total Amount', 'Items Ordered'];
         const csvRows = [headers.join(',')];
 
         for (const transaction of transactionsToExport) {
             const itemsString = transaction.items.map(item => `${item.quantity}x ${item.name}`).join('; ');
+            const totalItems = transaction.items.reduce((acc, item) => acc + item.quantity, 0);
+            const subtotal = transaction.totalAmount / (1 + TAX_RATE);
+            const taxAmount = transaction.totalAmount - subtotal;
+            
             const row = [
                 `#${transaction.orderId.slice(-6)}`,
                 `"${format(transaction.createdAt, 'yyyy-MM-dd HH:mm:ss')}"`,
                 `"${transaction.tableId.replace('-', ' ')}"`,
-                `"${itemsString}"`,
                 `"${transaction.orderType}"`,
+                `"${transaction.paymentMethod}"`,
                 transaction.pax,
+                totalItems,
+                subtotal.toFixed(2),
+                taxAmount.toFixed(2),
                 transaction.totalAmount.toFixed(2),
+                `"${itemsString.replace(/"/g, '""')}"`,
             ];
             csvRows.push(row.join(','));
         }
 
         csvRows.push('');
+        
+        const totalSubtotal = totalRevenue / (1 + TAX_RATE);
+        const totalTax = totalRevenue - totalSubtotal;
+
         const totalRow = new Array(headers.length).fill('');
-        totalRow[headers.length - 2] = 'Total Revenue for Period';
-        totalRow[headers.length - 1] = totalRevenue.toFixed(2);
+        totalRow[6] = 'Period Totals:';
+        totalRow[7] = totalSubtotal.toFixed(2);
+        totalRow[8] = totalTax.toFixed(2);
+        totalRow[9] = totalRevenue.toFixed(2);
         csvRows.push(totalRow.join(','));
 
         const csvString = csvRows.join('\n');
