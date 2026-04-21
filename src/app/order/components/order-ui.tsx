@@ -50,7 +50,6 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
 export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('loading');
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
-  const [lastCompletedOrder, setLastCompletedOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [pax, setPax] = useState(1);
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
@@ -64,7 +63,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   
   const startNewOrder = useCallback(() => {
     setSessionOrders([]);
-    setLastCompletedOrder(null);
     setCart([]);
     setPax(1);
     setOrderType('dine-in');
@@ -127,76 +125,42 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   
         const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
-        const isSessionTrulyActive = activeOrders.length > 0;
+        const isSessionActive = activeOrders.length > 0;
 
-        if (isSessionTrulyActive) {
+        if (isSessionActive) {
             // A session is active. It started when the first active order was placed.
             const sessionStartTime = activeOrders.reduce((earliest, o) => o.createdAt.getTime() < earliest ? o.createdAt.getTime() : earliest, Infinity);
             
-            // The orders for this session are all non-completed orders since the session started.
+            // The orders for this session are all non-completed orders placed since the session started.
             const currentSessionOrders = allOrdersForTable.filter(o => o.createdAt.getTime() >= sessionStartTime && o.status !== 'completed');
             setSessionOrders(currentSessionOrders);
-            setLastCompletedOrder(null); // Clear any previous "thank you" message state
+            
+            // Set the screen to status to show the active order
+            setScreen('status');
 
-            if (screen === 'loading') {
-                setScreen('status');
-            }
-
+            // Persist pax and orderType from the first order of the session
             const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
             if(referenceOrder) {
                 setPax(referenceOrder.pax);
                 setOrderType(referenceOrder.orderType);
             }
         } else {
-          // Session is NOT active.
-          if (screen === 'loading') {
-            // On initial load with no active session, go to setup.
-            setScreen('setup');
-          } else if (['setup', 'menu'].includes(screen)) {
-            // User is creating a new order, so don't force them back.
-            // Clear out any old session data to be safe, especially if a session just ended.
-            const hasJustEnded = sessionOrders.length > 0;
-            if (hasJustEnded) {
-              setSessionOrders([]);
-            }
-          } else {
-            // User is not in an active ordering flow, so show them the final state of their last session.
-            const lastOrder = allOrdersForTable.length > 0 ? allOrdersForTable[allOrdersForTable.length - 1] : null;
-
-            if (lastOrder) {
-                // Find all non-completed orders. In an inactive session, these will be the cancelled orders.
-                const lastSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
-                setSessionOrders(lastSessionOrders);
-
-                // Find the last completed order if it exists
-                const lastCompleted = allOrdersForTable.filter(o => o.status === 'completed').pop();
-                
-                if (lastSessionOrders.length === 0 && lastCompleted) {
-                    setLastCompletedOrder(lastCompleted);
-                } else {
-                    setLastCompletedOrder(null);
-                }
-              
-              if (screen !== 'status') {
-                setScreen('status');
-              }
-            } else {
-              // No orders ever for this table. Go to setup.
-              startNewOrder();
-            }
-          }
+          // No active session, reset to start a new order.
+          startNewOrder();
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not process order update.' });
+        startNewOrder(); // Reset on error
       }
     }, (error) => {
         console.error("Order listener error:", error);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not sync order status.' });
+        startNewOrder(); // Reset on error
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast, screen, startNewOrder, sessionOrders.length]);
+  }, [restaurant.id, tableId, toast, startNewOrder]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -297,30 +261,12 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 </div>
             );
         case 'status': {
-            const hasSessionOrders = sessionOrders.length > 0;
-            const activeOrders = sessionOrders.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
+            const hasActiveOrders = sessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
-            if (!hasSessionOrders) {
-                if (!lastCompletedOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
-
-                return (
-                    <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8 text-center">
-                        <Card className="w-full max-w-md">
-                            <CardHeader>
-                                <CardTitle>Your order is complete!</CardTitle>
-                                <CardDescription>
-                                    Thank you for your visit.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="space-y-2">
-                                    <p className="text-muted-foreground">We hope to see you again soon.</p>
-                                    <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </div>
-                );
+            // Fallback: If we are on this screen with no orders, switch to setup.
+            if (sessionOrders.length === 0) {
+                startNewOrder();
+                return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
             }
 
             const grandTotal = sessionOrders.reduce((sum, o) => o.status !== 'cancelled' ? sum + o.totalAmount : sum, 0);
@@ -374,7 +320,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <span>${grandTotal.toFixed(2)}</span>
                             </div>
 
-                            {activeOrders.length > 0 ? (
+                            {hasActiveOrders ? (
                                 <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
                             ) : (
                                 <div className="space-y-2 text-center">
