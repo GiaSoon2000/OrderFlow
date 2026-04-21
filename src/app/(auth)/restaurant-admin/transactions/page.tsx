@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { HistoryTable } from "./components/history-table";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useAuth } from '@/components/auth/auth-provider';
@@ -15,7 +15,7 @@ import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, star
 import type { DateRange } from 'react-day-picker';
 import type { Transaction } from '@/lib/types';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy, limit, startAfter, getAggregateFromServer, sum, type DocumentSnapshot } from 'firebase/firestore';
+import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import {
   Select,
@@ -36,84 +36,37 @@ const ITEMS_PER_PAGE = 10;
 
 export default function TransactionHistoryPage() {
   const { user, loading: authLoading } = useAuth();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState<DateRange | undefined>({
     from: startOfToday(),
     to: startOfToday()
   });
-  const [totalRevenue, setTotalRevenue] = useState<number>(0);
   const { toast } = useToast();
-
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageQueryCursors, setPageQueryCursors] = useState<{ [page: number]: DocumentSnapshot | null }>({ 1: null });
-  const [isLastPage, setIsLastPage] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  // Reset pagination when date range changes
-  useEffect(() => {
-    setCurrentPage(1);
-    setPageQueryCursors({ 1: null });
-  }, [date]);
-
-  // Main data fetching effect
   useEffect(() => {
     if (!user?.restaurantId || authLoading) {
       if (!authLoading) setLoading(false);
       return;
     }
 
-    const fetchPaginatedData = async () => {
+    const fetchData = async () => {
       setLoading(true);
       try {
-        // Base query for pagination
-        let q = query(
+        const q = query(
           collection(db, "transactions"),
           where('restaurantId', '==', user.restaurantId),
           orderBy('createdAt', 'desc')
         );
-        
-        // Base query for aggregations (revenue)
-        let revenueQuery = query(collection(db, "transactions"), where('restaurantId', '==', user.restaurantId));
-
-        // Add date filter if present
-        if (date?.from) {
-            const fromDate = date.from;
-            const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(fromDate.setHours(23, 59, 59, 999));
-            q = query(q, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
-            revenueQuery = query(revenueQuery, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
-        }
-
-        // Get total revenue for the filtered range
-        const revenueSnapshot = await getAggregateFromServer(revenueQuery, {
-            totalRevenue: sum('totalAmount')
-        });
-        setTotalRevenue(revenueSnapshot.data().totalRevenue || 0);
-
-        // Add pagination cursor
-        const cursorDoc = pageQueryCursors[currentPage];
-        if (currentPage > 1 && cursorDoc) {
-          q = query(q, startAfter(cursorDoc), limit(ITEMS_PER_PAGE));
-        } else {
-          q = query(q, limit(ITEMS_PER_PAGE));
-        }
-
-        // Execute query for current page
         const docSnapshots = await getDocs(q);
         const newTransactions = docSnapshots.docs.map(doc => ({
           ...doc.data(),
           id: doc.id,
           createdAt: firebaseToDate(doc.data().createdAt),
         })) as Transaction[];
-        setTransactions(newTransactions);
-        
-        // Update cursors for next page and check if it's the last one
-        const lastDoc = docSnapshots.docs[docSnapshots.docs.length - 1];
-        if (lastDoc) {
-          setPageQueryCursors(prev => ({ ...prev, [currentPage + 1]: lastDoc }));
-        }
-        setIsLastPage(docSnapshots.docs.length < ITEMS_PER_PAGE);
-
+        setAllTransactions(newTransactions);
       } catch (e) {
         console.error("Failed to load transactions", e);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not load transactions.' });
@@ -122,11 +75,34 @@ export default function TransactionHistoryPage() {
       }
     };
 
-    fetchPaginatedData();
-  }, [user, authLoading, date, currentPage, toast]);
+    fetchData();
+  }, [user, authLoading, toast]);
+
+  // Reset page when date range changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [date]);
+
+  const filteredTransactions = useMemo(() => {
+    if (!date?.from) return allTransactions;
+    const fromDate = date.from;
+    const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(fromDate.setHours(23, 59, 59, 999));
+    return allTransactions.filter(t => t.createdAt >= fromDate && t.createdAt <= toDate);
+  }, [allTransactions, date]);
+
+  const totalRevenue = useMemo(() => {
+    return filteredTransactions.reduce((sum, t) => sum + t.totalAmount, 0);
+  }, [filteredTransactions]);
+
+  const totalPages = Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE);
+
+  const paginatedTransactions = useMemo(() => {
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredTransactions.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  }, [filteredTransactions, currentPage]);
 
   const handleNextPage = () => {
-    if (!isLastPage) setCurrentPage(prev => prev + 1);
+    if (currentPage < totalPages) setCurrentPage(prev => prev + 1);
   };
 
   const handlePrevPage = () => {
@@ -154,19 +130,7 @@ export default function TransactionHistoryPage() {
   const handleExport = async () => {
     setIsExporting(true);
     try {
-        let exportQuery = query(
-            collection(db, "transactions"),
-            where('restaurantId', '==', user!.restaurantId),
-            orderBy('createdAt', 'desc')
-        );
-        if (date?.from) {
-            const fromDate = date.from;
-            const toDate = date.to ? new Date(date.to.setHours(23, 59, 59, 999)) : new Date(fromDate.setHours(23, 59, 59, 999));
-            exportQuery = query(exportQuery, where('createdAt', '>=', fromDate), where('createdAt', '<=', toDate));
-        }
-        
-        const snapshot = await getDocs(exportQuery);
-        const transactionsToExport = snapshot.docs.map(d => ({...d.data(), createdAt: firebaseToDate(d.data().createdAt)})) as Transaction[];
+        const transactionsToExport = filteredTransactions;
 
         if (transactionsToExport.length === 0) {
             toast({
@@ -314,7 +278,7 @@ export default function TransactionHistoryPage() {
                         </div>
                     </CardContent>
                 </Card>
-                <HistoryTable transactions={transactions} />
+                <HistoryTable transactions={paginatedTransactions} />
                 <div className="mt-6">
                     <Pagination>
                         <PaginationContent>
@@ -328,8 +292,8 @@ export default function TransactionHistoryPage() {
                             <PaginationItem>
                             <PaginationNext
                                 onClick={handleNextPage}
-                                aria-disabled={isLastPage}
-                                className={isLastPage ? "pointer-events-none opacity-50" : ""}
+                                aria-disabled={currentPage >= totalPages}
+                                className={currentPage >= totalPages ? "pointer-events-none opacity-50" : ""}
                             />
                             </PaginationItem>
                         </PaginationContent>
