@@ -147,9 +147,13 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
                 setOrderType(referenceOrder.orderType);
             }
         } else {
-          // No active session, reset to start a new order.
+          // No active session.
           setSessionOrders([]);
-          startNewOrder();
+          // Only reset to the setup screen if we were on the status screen (meaning the session just ended)
+          // or on the initial loading screen. This prevents interrupting a user on the menu/setup screen.
+          if (screen === 'status' || screen === 'loading') {
+            startNewOrder();
+          }
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
