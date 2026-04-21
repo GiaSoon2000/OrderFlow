@@ -125,7 +125,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
           id: doc.id,
           createdAt: firebaseToDate(doc.data().createdAt)
         })) as Order[];
-        allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        allOrdersForTable.sort((a, b) => b.createdAt.getTime() - b.createdAt.getTime());
   
         const currentActiveOrders = allOrdersForTable.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
         
@@ -133,21 +133,31 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   
         if (currentActiveOrders.length > 0) {
           // If there are active orders, go to status screen, but only if the user is on the initial setup screen.
-          // This prevents the UI from forcing the user back to "status" if they are trying to add more items from the menu.
+          // This handles joining an already active session.
           if (screen === 'setup') {
             setScreen('status');
           }
+          // Always sync session details from the active order
           setPax(currentActiveOrders[0].pax);
           setOrderType(currentActiveOrders[0].orderType);
-        } else if (screen !== 'setup') {
-            // No active orders, check for completed ones to show final summary
+        } else {
+            // This block runs when there are NO active orders.
             const lastOrder = allOrdersForTable[0]; // most recent one
+            
+            // Check if there is a completed/cancelled order to display.
             if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
-                setLastCompletedOrder(lastOrder);
-                setScreen('status'); // Stay on status screen to show final message
-            } else if (screen !== 'menu') {
-                // No orders at all, table is clear for a new session.
-                startNewOrder();
+                // Only show the completed order screen if the user isn't already trying
+                // to start a new order (i.e., on the 'setup' or 'menu' screen).
+                if (screen !== 'setup' && screen !== 'menu') {
+                    setLastCompletedOrder(lastOrder);
+                    setScreen('status'); 
+                }
+            } else {
+                // No orders at all for this table.
+                // Only force a reset if the user isn't already starting a new order.
+                 if (screen !== 'setup' && screen !== 'menu') {
+                    startNewOrder();
+                }
             }
         }
       } catch (error) {
