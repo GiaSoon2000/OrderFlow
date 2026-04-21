@@ -126,34 +126,54 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         })) as Order[];
         allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   
-        // All orders that are not yet fully completed. This includes active, new, and cancelled orders.
-        const currentSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
-        setSessionOrders(currentSessionOrders);
-
-        // This determines if the session requires user to stay on status page.
-        const isSessionTrulyActive = currentSessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
+        const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
+        const isSessionTrulyActive = activeOrders.length > 0;
 
         if (isSessionTrulyActive) {
-          // An order is in progress, force user to the status screen.
-          if (screen !== 'status') {
-              setScreen('status');
-          }
-          const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
-          if(referenceOrder) {
-            setPax(referenceOrder.pax);
-            setOrderType(referenceOrder.orderType);
-          }
+            // A session is active. It started when the first active order was placed.
+            const sessionStartTime = activeOrders.reduce((earliest, o) => o.createdAt.getTime() < earliest ? o.createdAt.getTime() : earliest, Infinity);
+            
+            // The orders for this session are all non-completed orders since the session started.
+            const currentSessionOrders = allOrdersForTable.filter(o => o.createdAt.getTime() >= sessionStartTime && o.status !== 'completed');
+            setSessionOrders(currentSessionOrders);
+            setLastCompletedOrder(null); // Clear any previous "thank you" message state
+
+            if (screen !== 'status') {
+                setScreen('status');
+            }
+            const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
+            if(referenceOrder) {
+                setPax(referenceOrder.pax);
+                setOrderType(referenceOrder.orderType);
+            }
         } else {
-          // Session is NOT active. All non-completed orders are cancelled, or there are no non-completed orders at all.
-          // Let the user start a new order if they are on setup/menu.
+          // Session is NOT active. All orders are either 'completed' or 'cancelled'.
           if (['setup', 'menu'].includes(screen)) {
-            // Do nothing, let the user proceed with starting a new order.
+            // User is creating a new order, so don't force them back to the status screen.
+            // We can also clear out any old session data to be safe.
+            setSessionOrders([]);
           } else {
-            // User is not starting a new order, so show them the final state of the last session.
-            const lastOrder = allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+            // User is not in an active ordering flow, so show them the final state of their last session.
+            const lastOrder = allOrdersForTable.length > 0 ? allOrdersForTable[allOrdersForTable.length - 1] : null;
+
             if (lastOrder) {
-              setLastCompletedOrder(lastOrder); // For the 'thank you' message
-              setScreen('status'); 
+                // Find all non-completed orders. In an inactive session, these will be the cancelled orders.
+                const lastSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
+                setSessionOrders(lastSessionOrders);
+
+                // Find the last completed order if it exists
+                const lastCompleted = allOrdersForTable.filter(o => o.status === 'completed').pop();
+                
+                // If there are no active/cancelled orders, show the thank you message.
+                if (lastSessionOrders.length === 0 && lastCompleted) {
+                    setLastCompletedOrder(lastCompleted);
+                } else {
+                    setLastCompletedOrder(null);
+                }
+              
+              if (screen !== 'status') {
+                setScreen('status');
+              }
             } else {
               // No orders ever for this table. Go to setup.
               startNewOrder();
@@ -485,5 +505,3 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     </div>
   );
 }
-
-    
