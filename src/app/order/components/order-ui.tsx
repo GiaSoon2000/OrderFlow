@@ -36,7 +36,7 @@ interface CartItem extends MenuItem {
   quantity: number;
 }
 
-type Screen = 'setup' | 'menu' | 'status';
+type Screen = 'loading' | 'setup' | 'menu' | 'status';
 
 const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }> = {
     new: { text: "Order Placed", icon: <Clock className="h-5 w-5" /> },
@@ -48,7 +48,7 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
 }
 
 export function OrderUI({ restaurant, tableId }: OrderUIProps) {
-  const [screen, setScreen] = useState<Screen>('setup');
+  const [screen, setScreen] = useState<Screen>('loading');
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [lastCompletedOrder, setLastCompletedOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -138,20 +138,27 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             setSessionOrders(currentSessionOrders);
             setLastCompletedOrder(null); // Clear any previous "thank you" message state
 
-            if (screen !== 'status') {
+            if (screen === 'loading') {
                 setScreen('status');
             }
+
             const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
             if(referenceOrder) {
                 setPax(referenceOrder.pax);
                 setOrderType(referenceOrder.orderType);
             }
         } else {
-          // Session is NOT active. All orders are either 'completed' or 'cancelled'.
-          if (['setup', 'menu'].includes(screen)) {
-            // User is creating a new order, so don't force them back to the status screen.
-            // We can also clear out any old session data to be safe.
-            setSessionOrders([]);
+          // Session is NOT active.
+          if (screen === 'loading') {
+            // On initial load with no active session, go to setup.
+            setScreen('setup');
+          } else if (['setup', 'menu'].includes(screen)) {
+            // User is creating a new order, so don't force them back.
+            // Clear out any old session data to be safe, especially if a session just ended.
+            const hasJustEnded = sessionOrders.length > 0;
+            if (hasJustEnded) {
+              setSessionOrders([]);
+            }
           } else {
             // User is not in an active ordering flow, so show them the final state of their last session.
             const lastOrder = allOrdersForTable.length > 0 ? allOrdersForTable[allOrdersForTable.length - 1] : null;
@@ -164,7 +171,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 // Find the last completed order if it exists
                 const lastCompleted = allOrdersForTable.filter(o => o.status === 'completed').pop();
                 
-                // If there are no active/cancelled orders, show the thank you message.
                 if (lastSessionOrders.length === 0 && lastCompleted) {
                     setLastCompletedOrder(lastCompleted);
                 } else {
@@ -190,7 +196,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast, screen, startNewOrder]);
+  }, [restaurant.id, tableId, toast, screen, startNewOrder, sessionOrders.length]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -258,7 +264,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   };
 
   const renderContent = () => {
-    if (loadingMenu) {
+    if (screen === 'loading' || loadingMenu) {
         return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>
     }
     switch(screen) {
