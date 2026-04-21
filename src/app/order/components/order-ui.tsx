@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle, Check } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus, OrderItem } from '@/lib/types';
 import { cn, firebaseToDate } from '@/lib/utils';
@@ -41,7 +41,7 @@ type Screen = 'setup' | 'menu' | 'status';
 
 const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }> = {
     new: { text: "Order Placed", icon: <Clock className="h-5 w-5" /> },
-    accepted: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
+    accepted: { text: "Order Accepted", icon: <Check className="h-5 w-5" /> },
     preparing: { text: "Preparing", icon: <Loader2 className="h-5 w-5 animate-spin" /> },
     ready: { text: "Ready for Pickup", icon: <UtensilsCrossed className="h-5 w-5" /> },
     completed: { text: "Completed", icon: <CheckCircle className="h-5 w-5" /> },
@@ -144,8 +144,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 setScreen('status'); // Stay on status screen to show final message
             } else if (screen !== 'menu') {
                 // No orders at all, table is clear for a new session.
-                setCart([]);
-                setScreen('setup');
+                startNewOrder();
             }
         }
       } catch (error) {
@@ -158,7 +157,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast, screen]);
+  }, [restaurant.id, tableId, toast, screen, startNewOrder]);
 
 
   const addToCart = (item: MenuItem) => {
