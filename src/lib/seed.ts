@@ -68,7 +68,7 @@ async function main() {
         console.log('Preparing inventory and transactions for seeding...');
         const inventoryStockMap = new Map<string, InventoryItem>(inventoryItems.map(item => [item.id, { ...item }]));
         const menuItemRecipeMap = new Map<string, MenuItem>(menuItems.map(item => [item.name, item]));
-        const transactionsToSeed: Transaction[] = [];
+        const transactionsToSeed: Omit<Transaction, 'id'>[] = [];
 
         const completedOrders = orders.filter(o => o.status === 'completed');
         console.log(`  - Found ${completedOrders.length} completed orders to process for inventory and transactions.`);
@@ -76,7 +76,6 @@ async function main() {
         for (const order of completedOrders) {
             // Create transaction
             transactionsToSeed.push({
-                id: `txn-${order.id}`,
                 orderId: order.id,
                 restaurantId: order.restaurantId,
                 tableId: order.tableId,
@@ -85,6 +84,7 @@ async function main() {
                 createdAt: order.createdAt,
                 pax: order.pax,
                 orderType: order.orderType,
+                paymentMethod: 'card' // Default to 'card' for seed data
             });
 
             // Adjust inventory
@@ -103,7 +103,14 @@ async function main() {
 
         const finalInventory = Array.from(inventoryStockMap.values());
         await seedCollection('inventoryItems', finalInventory, batch);
-        await seedCollection('transactions', transactionsToSeed, batch);
+
+        // Seed transactions without a predefined ID
+        console.log(`Preparing ${transactionsToSeed.length} transactions for seeding...`);
+        const transactionsCollectionRef = collection(db, 'transactions');
+        transactionsToSeed.forEach(item => {
+            const docRef = doc(transactionsCollectionRef); // Auto-generate ID
+            batch.set(docRef, item);
+        });
         
         // --- 3. Commit All Changes ---
         console.log('\nCommitting all data to Firestore...');

@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import Image from "next/image";
 import {
   Card,
   CardContent,
@@ -12,17 +13,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
-import type { Order, OrderStatus, Printer, Transaction } from "@/lib/types";
-import { Bot, Eye, XCircle } from "lucide-react";
+import type { Order, OrderStatus, Printer, Transaction, PaymentMethod } from "@/lib/types";
+import { Bot, Eye, XCircle, Loader2 } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -37,10 +41,12 @@ const statusMap: Record<OrderStatus, { next?: OrderStatus; title: string }> = {
   new: { next: "accepted", title: "New" },
   accepted: { next: "preparing", title: "Accepted" },
   preparing: { next: "ready", title: "Preparing" },
-  ready: { next: "completed", title: "Ready for Pickup" },
+  ready: { title: "Ready for Pickup" },
   completed: { title: "Completed" },
   cancelled: { title: "Cancelled" },
 };
+
+const TAX_RATE = 0.10; // 10% tax
 
 export function OrderBoard() {
   const { user } = useAuth();
@@ -48,7 +54,11 @@ export function OrderBoard() {
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [isBatcherOpen, setIsBatcherOpen] = useState(false);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
+  const [isPaymentOpen, setIsPaymentOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [ordersForPayment, setOrdersForPayment] = useState<Order[]>([]);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod>('card');
+  const [isCompleting, setIsCompleting] = useState(false);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
@@ -125,65 +135,11 @@ export function OrderBoard() {
 
   const handleUpdateStatus = async (order: Order, newStatus: OrderStatus) => {
     try {
-        if (newStatus === 'completed') {
-            // Find all active orders for this table on the board
-            const activeOrdersForTable = orders.filter(
-                o => o.tableId === order.tableId && ["new", "accepted", "preparing", "ready"].includes(o.status)
-            );
-
-            // Check if all orders for the table are ready
-            const allOrdersReady = activeOrdersForTable.every(o => o.status === 'ready');
-
-            if (!allOrdersReady) {
-                toast({
-                    variant: 'destructive',
-                    title: 'Not all orders are ready',
-                    description: "There are other orders not ready for pickup yet. Please make sure all orders for this table are 'Ready for Pickup' before marking as complete."
-                });
-                return; // Stop execution
-            }
-
-            // Aggregate data from all active orders for the table
-            const combinedItems = activeOrdersForTable.flatMap(o => o.items);
-            const grandTotal = activeOrdersForTable.reduce((sum, o) => sum + o.totalAmount, 0);
-            
-            // Use the earliest order for reference data like pax, type, and creation time
-            const firstOrder = activeOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
-            
-            // Create a single transaction with the combined data
-            const transactionPayload: Omit<Transaction, 'id'> = {
-                orderId: firstOrder.id, // Use the first order's ID as the main reference
-                restaurantId: order.restaurantId,
-                tableId: order.tableId,
-                items: combinedItems,
-                totalAmount: grandTotal,
-                createdAt: firstOrder.createdAt, // Use the original order time
-                pax: firstOrder.pax,
-                orderType: firstOrder.orderType,
-            };
-            await addDoc(collection(db, 'transactions'), transactionPayload);
-            
-            // Use a batch write to update all related orders to 'completed' status
-            const batch = writeBatch(db);
-            activeOrdersForTable.forEach(o => {
-                const orderRef = doc(db, 'orders', o.id);
-                batch.update(orderRef, { status: 'completed' });
-            });
-            await batch.commit();
-
-            toast({
-                title: 'Table Cleared',
-                description: `${activeOrdersForTable.length} order(s) for ${order.tableId.replace('-', ' ')} completed and moved to transactions.`
-            });
-
-        } else {
-            // For any other status change (e.g., new -> accepted), update only the single order
-            const orderRef = doc(db, 'orders', order.id);
-            await updateDoc(orderRef, { status: newStatus });
-            
-            if (newStatus === 'accepted') {
-                simulateStationPrinting(order);
-            }
+        const orderRef = doc(db, 'orders', order.id);
+        await updateDoc(orderRef, { status: newStatus });
+        
+        if (newStatus === 'accepted') {
+            simulateStationPrinting(order);
         }
     } catch (e) {
         console.error("Failed to update status", e);
@@ -195,6 +151,164 @@ export function OrderBoard() {
     setSelectedOrder(order);
     setIsDetailViewOpen(true);
   };
+  
+  const handleInitiatePayment = (order: Order) => {
+    const activeOrdersForTable = orders.filter(
+        o => o.tableId === order.tableId && ["new", "accepted", "preparing", "ready"].includes(o.status)
+    );
+
+    const allOrdersReady = activeOrdersForTable.every(o => o.status === 'ready');
+
+    if (!allOrdersReady) {
+        toast({
+            variant: 'destructive',
+            title: 'Not all orders are ready',
+            description: "There are other orders for this table that are not yet 'Ready for Pickup'. Please prepare all items before collecting payment."
+        });
+        return;
+    }
+
+    setOrdersForPayment(activeOrdersForTable);
+    setIsPaymentOpen(true);
+  }
+
+  const handleCompleteTransaction = async () => {
+    if (ordersForPayment.length === 0 || isCompleting) return;
+
+    setIsCompleting(true);
+    try {
+        const combinedItems = ordersForPayment.flatMap(o => o.items);
+        const subTotal = ordersForPayment.reduce((sum, o) => sum + o.totalAmount, 0);
+        const taxAmount = subTotal * TAX_RATE;
+        const grandTotal = subTotal + taxAmount;
+        
+        const firstOrder = ordersForPayment.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
+        
+        const transactionPayload: Omit<Transaction, 'id'> = {
+            orderId: firstOrder.id,
+            restaurantId: firstOrder.restaurantId,
+            tableId: firstOrder.tableId,
+            items: combinedItems,
+            totalAmount: grandTotal,
+            createdAt: new Date(), // Transaction time is now
+            pax: firstOrder.pax,
+            orderType: firstOrder.orderType,
+            paymentMethod: selectedPaymentMethod,
+        };
+        
+        const batch = writeBatch(db);
+        
+        const transactionRef = doc(collection(db, 'transactions'));
+        batch.set(transactionRef, transactionPayload);
+        
+        ordersForPayment.forEach(o => {
+            const orderRef = doc(db, 'orders', o.id);
+            batch.update(orderRef, { status: 'completed' });
+        });
+        
+        await batch.commit();
+
+        toast({
+            title: 'Transaction Complete',
+            description: `Payment of $${grandTotal.toFixed(2)} recorded for ${firstOrder.tableId.replace('-', ' ')}.`
+        });
+        
+        setIsPaymentOpen(false);
+        setOrdersForPayment([]);
+
+    } catch (e) {
+        console.error("Failed to complete transaction", e);
+        toast({ variant: 'destructive', title: "Error", description: "Could not save transaction." });
+    } finally {
+        setIsCompleting(false);
+    }
+  };
+
+  const paymentDialogMemo = useMemo(() => {
+    if (ordersForPayment.length === 0) return null;
+
+    const subTotal = ordersForPayment.reduce((sum, o) => sum + o.totalAmount, 0);
+    const taxAmount = subTotal * TAX_RATE;
+    const total = subTotal + taxAmount;
+    const tableId = ordersForPayment[0]?.tableId.replace('-', ' ');
+
+    return (
+        <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Collect Payment for {tableId}</DialogTitle>
+                    <DialogDescription>Review the receipt and select a payment method.</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Receipt</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-2 text-sm">
+                           <ScrollArea className="h-32 pr-4">
+                                {ordersForPayment.flatMap(o => o.items).map((item, index) => (
+                                    <div key={index} className="flex justify-between">
+                                        <span>{item.quantity}x {item.name}</span>
+                                        <span>${(item.quantity * item.price).toFixed(2)}</span>
+                                    </div>
+                                ))}
+                           </ScrollArea>
+                            <Separator />
+                            <div className="flex justify-between">
+                                <span>Subtotal</span>
+                                <span>${subTotal.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span>Tax ({(TAX_RATE * 100).toFixed(0)}%)</span>
+                                <span>${taxAmount.toFixed(2)}</span>
+                            </div>
+                            <Separator />
+                            <div className="flex justify-between font-bold text-base">
+                                <span>Total</span>
+                                <span>${total.toFixed(2)}</span>
+                            </div>
+                        </CardContent>
+                    </Card>
+                    
+                    <div className="space-y-2">
+                        <Label>Payment Method</Label>
+                        <RadioGroup value={selectedPaymentMethod} onValueChange={(v: PaymentMethod) => setSelectedPaymentMethod(v)} className="flex gap-4">
+                            <Label htmlFor="card" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                                <RadioGroupItem value="card" id="card" className="sr-only" /> Card
+                            </Label>
+                             <Label htmlFor="cash" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                                <RadioGroupItem value="cash" id="cash" className="sr-only" /> Cash
+                            </Label>
+                             <Label htmlFor="e-wallet" className="flex items-center gap-2 border rounded-md p-2 cursor-pointer has-[input:checked]:bg-primary has-[input:checked]:text-primary-foreground flex-1 justify-center">
+                                <RadioGroupItem value="e-wallet" id="e-wallet" className="sr-only" /> E-Wallet
+                            </Label>
+                        </RadioGroup>
+                    </div>
+
+                    {selectedPaymentMethod === 'e-wallet' && (
+                        <div className="flex flex-col items-center gap-2 p-4 border rounded-lg">
+                            <p className="text-sm text-muted-foreground">Scan QR Code to Pay</p>
+                            <Image 
+                                src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=upi://pay?pa=merchant@upi&am=${total.toFixed(2)}`}
+                                alt="Payment QR Code"
+                                width={150}
+                                height={150}
+                            />
+                        </div>
+                    )}
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsPaymentOpen(false)}>Cancel</Button>
+                    <Button onClick={handleCompleteTransaction} disabled={isCompleting}>
+                        {isCompleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Complete Transaction
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    )
+  }, [isPaymentOpen, ordersForPayment, selectedPaymentMethod, isCompleting]);
+
 
   if (loading) {
       return (
@@ -271,12 +385,19 @@ export function OrderBoard() {
                                 Reject
                             </Button>
                         )}
-                        {statusMap[status].next && (
+                        {statusMap[status].title === "Ready for Pickup" ? (
                             <Button
-                            className="w-full"
-                            onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
+                                className="w-full"
+                                onClick={() => handleInitiatePayment(order)}
                             >
-                            {order.status === 'new' ? 'Accept' : `Mark as ${statusMap[statusMap[status].next!].title}`}
+                                Collect Payment
+                            </Button>
+                        ) : statusMap[status].next && (
+                            <Button
+                                className="w-full"
+                                onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
+                            >
+                                {order.status === 'new' ? 'Accept' : `Mark as ${statusMap[statusMap[status].next!].title}`}
                             </Button>
                         )}
                       </div>
@@ -330,6 +451,7 @@ export function OrderBoard() {
             )}
         </DialogContent>
       </Dialog>
+      {paymentDialogMemo}
     </>
   );
 }

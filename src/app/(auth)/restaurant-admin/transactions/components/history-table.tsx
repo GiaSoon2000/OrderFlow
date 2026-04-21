@@ -37,6 +37,7 @@ export function HistoryTable({ transactions }: { transactions: Transaction[] }) 
             <TableHead>Date</TableHead>
             <TableHead>Table</TableHead>
             <TableHead>Type</TableHead>
+            <TableHead>Payment</TableHead>
             <TableHead>Guests</TableHead>
             <TableHead>Items</TableHead>
             <TableHead className="text-right">Amount</TableHead>
@@ -50,6 +51,7 @@ export function HistoryTable({ transactions }: { transactions: Transaction[] }) 
               <TableCell>{format(transaction.createdAt, 'Pp')}</TableCell>
               <TableCell>{transaction.tableId.replace('-', ' ')}</TableCell>
               <TableCell><Badge variant="outline" className="capitalize">{transaction.orderType}</Badge></TableCell>
+              <TableCell><Badge variant="secondary" className="capitalize">{transaction.paymentMethod}</Badge></TableCell>
               <TableCell className="text-center">{transaction.pax}</TableCell>
               <TableCell className="text-center">{transaction.items.reduce((acc, item) => acc + item.quantity, 0)}</TableCell>
               <TableCell className="text-right">${transaction.totalAmount.toFixed(2)}</TableCell>
@@ -70,6 +72,7 @@ export function HistoryTable({ transactions }: { transactions: Transaction[] }) 
                                 <span className="capitalize">Type: {transaction.orderType}</span>
                                 <span>Table: {transaction.tableId.replace('-', ' ')}</span>
                                 <span>Guests: {transaction.pax}</span>
+                                <span className="capitalize">Payment: {transaction.paymentMethod}</span>
                             </div>
                             <div className="space-y-2">
                                 <h4 className="font-semibold">Items Ordered</h4>

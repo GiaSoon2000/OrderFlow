@@ -82,6 +82,8 @@ export interface Order {
   orderType: OrderType;
 }
 
+export type PaymentMethod = 'cash' | 'card' | 'e-wallet';
+
 export interface Transaction {
   id: string; // The transaction ID
   orderId: string; // The original order ID
@@ -92,6 +94,7 @@ export interface Transaction {
   createdAt: Date;
   pax: number;
   orderType: OrderType;
+  paymentMethod: PaymentMethod;
 }
 
 
