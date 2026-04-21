@@ -30,6 +30,7 @@ import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, 
 interface OrderUIProps {
   restaurant: Restaurant;
   tableId: string;
+  tableName: string;
 }
 
 interface CartItem extends MenuItem {
@@ -47,7 +48,7 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
     cancelled: { text: "Cancelled", icon: <Info className="h-5 w-5" /> },
 }
 
-export function OrderUI({ restaurant, tableId }: OrderUIProps) {
+export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('loading');
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -62,7 +63,6 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const heroImage = PlaceHolderImages.find(img => img.id === 'hero-image');
   
   const startNewOrder = useCallback(() => {
-    setSessionOrders([]);
     setCart([]);
     setPax(1);
     setOrderType('dine-in');
@@ -122,21 +122,23 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
           id: doc.id,
           createdAt: firebaseToDate(doc.data().createdAt)
         })) as Order[];
-        allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  
+        
         const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
-        const isSessionActive = activeOrders.length > 0;
 
-        if (isSessionActive) {
+        if (activeOrders.length > 0) {
             // A session is active. It started when the first active order was placed.
             const sessionStartTime = activeOrders.reduce((earliest, o) => o.createdAt.getTime() < earliest ? o.createdAt.getTime() : earliest, Infinity);
             
             // The orders for this session are all non-completed orders placed since the session started.
             const currentSessionOrders = allOrdersForTable.filter(o => o.createdAt.getTime() >= sessionStartTime && o.status !== 'completed');
+            currentSessionOrders.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
             setSessionOrders(currentSessionOrders);
             
-            // Set the screen to status to show the active order
-            setScreen('status');
+            // Set the screen to status to show the active order, but only if we're not already on the menu
+            if (screen !== 'menu') {
+              setScreen('status');
+            }
 
             // Persist pax and orderType from the first order of the session
             const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
@@ -146,21 +148,22 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
             }
         } else {
           // No active session, reset to start a new order.
+          setSessionOrders([]);
           startNewOrder();
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not process order update.' });
-        startNewOrder(); // Reset on error
+        startNewOrder();
       }
     }, (error) => {
         console.error("Order listener error:", error);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not sync order status.' });
-        startNewOrder(); // Reset on error
+        startNewOrder();
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast, startNewOrder]);
+  }, [restaurant.id, tableId, toast, startNewOrder, screen]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -261,9 +264,9 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 </div>
             );
         case 'status': {
-            const hasActiveOrders = sessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
+            const hasTrulyActiveOrders = sessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
-            // Fallback: If we are on this screen with no orders, switch to setup.
+            // Fallback: If we are on this screen with no session orders, switch to setup.
             if (sessionOrders.length === 0) {
                 startNewOrder();
                 return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
@@ -277,7 +280,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                          <CardHeader className="text-center">
                             <CardTitle>Your Table's Bill</CardTitle>
                             <CardDescription>
-                                Ordering for {sessionOrders[0]?.tableId.replace('-', ' ')}
+                                Ordering for {tableName}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
@@ -320,7 +323,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                                 <span>${grandTotal.toFixed(2)}</span>
                             </div>
 
-                            {hasActiveOrders ? (
+                            {hasTrulyActiveOrders ? (
                                 <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
                             ) : (
                                 <div className="space-y-2 text-center">
@@ -398,7 +401,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 <UtensilsCrossed className="h-8 w-8 text-white"/>
             </div>
             <h1 className="text-4xl md:text-5xl font-bold text-center font-headline shadow-lg">{restaurant.name}</h1>
-            <p className="text-lg text-center shadow-md">Ordering for {tableId.replace('-', ' ')}</p>
+            <p className="text-lg text-center shadow-md">Ordering for {tableName}</p>
         </div>
       </header>
 

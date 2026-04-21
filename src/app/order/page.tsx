@@ -1,13 +1,10 @@
 
 import { restaurants } from '@/lib/data';
 import { OrderUI } from './components/order-ui';
+import { db } from '@/lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import type { QRTable } from '@/lib/types';
 
-// This is a server component to fetch data
-// NOTE: For a production app that has fully migrated to Firestore, this data fetching
-// would also happen via the Firebase Admin SDK here on the server.
-// However, to keep the changes client-focused and avoid setting up Admin SDK,
-// we will continue to use the static data files to find the restaurant,
-// and the client component `OrderUI` will fetch the dynamic menu from Firestore.
 
 export default async function OrderPage({
   searchParams,
@@ -35,12 +32,28 @@ export default async function OrderPage({
     );
   }
   
+  let tableName = tableId.replace('-', ' '); // Fallback to tableId, formatted.
+  try {
+    const tableDocRef = doc(db, 'qrTables', tableId);
+    const tableDocSnap = await getDoc(tableDocRef);
+
+    if (tableDocSnap.exists()) {
+      tableName = (tableDocSnap.data() as QRTable).tableName;
+    } else {
+        console.warn(`Table with id ${tableId} not found in Firestore.`);
+    }
+  } catch (error) {
+    console.error("Error fetching table name from Firestore:", error);
+  }
+
   // The OrderUI component will now be responsible for fetching its own menu data from Firestore.
   // We pass the restaurant and tableId to it.
   return (
     <OrderUI 
         restaurant={restaurant} 
         tableId={tableId}
+        tableName={tableName}
     />
   );
 }
+
