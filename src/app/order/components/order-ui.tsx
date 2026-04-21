@@ -132,8 +132,11 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
         setActiveOrders(currentActiveOrders);
   
         if (currentActiveOrders.length > 0) {
-          // If there are active orders, go to status screen
-          setScreen('status');
+          // If there are active orders, go to status screen, but only if the user is on the initial setup screen.
+          // This prevents the UI from forcing the user back to "status" if they are trying to add more items from the menu.
+          if (screen === 'setup') {
+            setScreen('status');
+          }
           setPax(currentActiveOrders[0].pax);
           setOrderType(currentActiveOrders[0].orderType);
         } else if (screen !== 'setup') {
