@@ -51,6 +51,7 @@ const statusDisplay: Record<OrderStatus, { text: string; icon: React.ReactNode }
 export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('setup');
   const [activeOrders, setActiveOrders] = useState<Order[]>([]);
+  const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [lastCompletedOrder, setLastCompletedOrder] = useState<Order | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [pax, setPax] = useState(1);
@@ -65,6 +66,7 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
   
   const startNewOrder = useCallback(() => {
     setActiveOrders([]);
+    setSessionOrders([]);
     setLastCompletedOrder(null);
     setCart([]);
     setPax(1);
@@ -125,36 +127,32 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
           id: doc.id,
           createdAt: firebaseToDate(doc.data().createdAt)
         })) as Order[];
-        allOrdersForTable.sort((a, b) => b.createdAt.getTime() - b.createdAt.getTime());
+        allOrdersForTable.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   
-        const currentActiveOrders = allOrdersForTable.filter(o => o.status !== 'completed' && o.status !== 'cancelled');
-        
+        const currentSessionOrders = allOrdersForTable.filter(o => o.status !== 'completed');
+        const currentActiveOrders = currentSessionOrders.filter(o => o.status !== 'cancelled');
+
+        setSessionOrders(currentSessionOrders);
         setActiveOrders(currentActiveOrders);
   
-        if (currentActiveOrders.length > 0) {
-          // If there are active orders, go to status screen, but only if the user is on the initial setup screen.
-          // This handles joining an already active session.
+        if (currentSessionOrders.length > 0) {
           if (screen === 'setup') {
             setScreen('status');
           }
-          // Always sync session details from the active order
-          setPax(currentActiveOrders[0].pax);
-          setOrderType(currentActiveOrders[0].orderType);
+          const referenceOrder = currentActiveOrders[0] || currentSessionOrders[0];
+          if(referenceOrder) {
+            setPax(referenceOrder.pax);
+            setOrderType(referenceOrder.orderType);
+          }
         } else {
-            // This block runs when there are NO active orders.
-            const lastOrder = allOrdersForTable[0]; // most recent one
+            const lastOrder = allOrdersForTable.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
             
-            // Check if there is a completed/cancelled order to display.
-            if (lastOrder && (lastOrder.status === 'completed' || lastOrder.status === 'cancelled')) {
-                // Only show the completed order screen if the user isn't already trying
-                // to start a new order (i.e., on the 'setup' or 'menu' screen).
+            if (lastOrder && (lastOrder.status === 'completed')) {
                 if (screen !== 'setup' && screen !== 'menu') {
                     setLastCompletedOrder(lastOrder);
                     setScreen('status'); 
                 }
             } else {
-                // No orders at all for this table.
-                // Only force a reset if the user isn't already starting a new order.
                  if (screen !== 'setup' && screen !== 'menu') {
                     startNewOrder();
                 }
@@ -212,21 +210,20 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
 
-        // Always create a new order document for new items
         const newOrderPayload = {
             restaurantId: restaurant.id,
             tableId,
             items: orderItems,
             totalAmount: totalPrice,
             status: 'new' as OrderStatus,
-            paymentStatus: 'paid' as const, // Assuming paid
+            paymentStatus: 'paid' as const,
             createdAt: serverTimestamp(),
-            pax: activeOrders[0]?.pax || pax, // Use pax from existing session or new
-            orderType: activeOrders[0]?.orderType || orderType, // Use type from existing session or new
+            pax: activeOrders[0]?.pax || pax,
+            orderType: activeOrders[0]?.orderType || orderType,
         };
         await addDoc(collection(db, 'orders'), newOrderPayload);
         toast({ title: "Order Updated", description: "Your new items have been sent to the kitchen." });
-        setCart([]); // Clear cart
+        setCart([]);
         setScreen('status');
     } catch (e) {
         console.error("Could not save order to Firestore.", e);
@@ -270,53 +267,105 @@ export function OrderUI({ restaurant, tableId }: OrderUIProps) {
                 </div>
             );
         case 'status': {
+            const hasSessionOrders = sessionOrders.length > 0;
             const hasActiveOrders = activeOrders.length > 0;
-            const displayOrder = hasActiveOrders ? activeOrders[activeOrders.length - 1] : lastCompletedOrder;
-            if (!displayOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
 
-            const allSessionItems = hasActiveOrders ? activeOrders.flatMap(o => o.items) : lastCompletedOrder?.items || [];
-            const grandTotal = hasActiveOrders ? activeOrders.reduce((sum, o) => sum + o.totalAmount, 0) : lastCompletedOrder?.totalAmount || 0;
-            const overallStatus = displayOrder.status;
+            if (!hasSessionOrders) {
+                if (!lastCompletedOrder) return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
+
+                return (
+                    <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8 text-center">
+                        <Card className="w-full max-w-md">
+                             <CardHeader>
+                                <CardTitle className="flex justify-between items-center">
+                                    <span>Your Order</span>
+                                    <Badge variant="outline">{lastCompletedOrder.tableId.replace('-', ' ')}</Badge>
+                                </CardTitle>
+                                <CardDescription>
+                                    {formatDistanceToNow(lastCompletedOrder.createdAt, { addSuffix: true })}
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                                <div className="flex items-center justify-center gap-3 text-xl font-semibold text-primary">
+                                    {statusDisplay['completed'].icon}
+                                    <span>{statusDisplay['completed'].text}</span>
+                                </div>
+                                <ScrollArea className="h-40">
+                                    <ul className="text-sm text-left space-y-1">
+                                        {lastCompletedOrder.items.map((item: OrderItem, index: number) => (
+                                            <li key={index} className="flex justify-between">
+                                                <span><span className="font-bold">{item.quantity}x</span> {item.name}</span>
+                                                <span>${(item.price * item.quantity).toFixed(2)}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </ScrollArea>
+                                <Separator/>
+                                <div className="flex justify-between font-bold text-lg">
+                                    <span>Total</span>
+                                    <span>${lastCompletedOrder.totalAmount.toFixed(2)}</span>
+                                </div>
+                                <div className="space-y-2">
+                                    <p className="text-muted-foreground">Thank you!</p>
+                                    <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
+                                </div>
+                            </CardContent>
+                        </Card>
+                    </div>
+                );
+            }
+
+            const grandTotal = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
 
             return (
-                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8 text-center">
-                    <Card className="w-full max-w-md">
-                         <CardHeader>
-                            <CardTitle className="flex justify-between items-center">
-                                <span>Your Order</span>
-                                <Badge variant="outline">{displayOrder.tableId.replace('-', ' ')}</Badge>
-                            </CardTitle>
+                <div className="flex flex-col items-center justify-center min-h-[calc(100vh-250px)] bg-background p-4 md:p-8">
+                    <Card className="w-full max-w-lg">
+                         <CardHeader className="text-center">
+                            <CardTitle>Your Table's Bill</CardTitle>
                             <CardDescription>
-                                {formatDistanceToNow(displayOrder.createdAt, { addSuffix: true })}
+                                Ordering for {sessionOrders[0]?.tableId.replace('-', ' ')}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <div className="flex items-center justify-center gap-3 text-xl font-semibold text-primary">
-                                {statusDisplay[overallStatus].icon}
-                                <span>{statusDisplay[overallStatus].text}</span>
-                            </div>
-                            <ScrollArea className="h-40">
-                                <ul className="text-sm text-left space-y-1">
-                                    {allSessionItems.map((item: OrderItem, index: number) => (
-                                        <li key={index}>
-                                            <span className="font-bold">{item.quantity}x</span> {item.name}
-                                        </li>
+                            <ScrollArea className="h-64 pr-4">
+                                <div className="space-y-4">
+                                    {sessionOrders.map(order => (
+                                        <div key={order.id} className={cn("border rounded-lg p-3", order.status === 'cancelled' && "border-destructive bg-destructive/10")}>
+                                            <div className="flex justify-between items-center mb-2">
+                                                <h4 className="font-semibold">Order #{order.id.slice(-6)}</h4>
+                                                <div className="flex items-center gap-2 text-sm font-medium text-primary">
+                                                    {statusDisplay[order.status].icon}
+                                                    <span>{statusDisplay[order.status].text}</span>
+                                                </div>
+                                            </div>
+                                            <ul className="text-sm space-y-1">
+                                                {order.items.map((item, index) => (
+                                                    <li key={index} className={cn("flex justify-between", order.status === 'cancelled' && "line-through text-muted-foreground")}>
+                                                       <span><span className="font-bold">{item.quantity}x</span> {item.name}</span>
+                                                       <span>${(item.price * item.quantity).toFixed(2)}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                            {order.status === 'cancelled' && <p className="text-xs text-destructive mt-2 font-medium">This order was cancelled.</p>}
+                                        </div>
                                     ))}
-                                </ul>
+                                </div>
                             </ScrollArea>
+                            
                             <Separator/>
+                            
                             <div className="flex justify-between font-bold text-lg">
-                                <span>Total</span>
+                                <span>Grand Total</span>
                                 <span>${grandTotal.toFixed(2)}</span>
                             </div>
 
-                            {!hasActiveOrders ? (
-                                <div className="space-y-2">
-                                    <p className="text-muted-foreground">{overallStatus === 'completed' ? 'Thank you!' : 'This order was cancelled.'}</p>
-                                    <Button className="w-full" onClick={startNewOrder}>Start New Order</Button>
-                                </div>
-                            ) : (
+                            {hasActiveOrders ? (
                                 <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
+                            ) : (
+                                <div className="space-y-2 text-center">
+                                    <p className="text-muted-foreground">All active orders for this session have been resolved.</p>
+                                    <Button className="w-full" onClick={startNewOrder}>Start New Session</Button>
+                                </div>
                             )}
                         </CardContent>
                     </Card>
