@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useCallback } from 'react';
@@ -50,7 +49,6 @@ export function MenuEditor() {
         if (!user?.restaurantId) return;
         setLoading(true);
         try {
-            // 1. Find menu for restaurant
             const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', user.restaurantId));
             const menuSnapshot = await getDocs(menuQuery);
             if (menuSnapshot.empty) {
@@ -61,7 +59,6 @@ export function MenuEditor() {
             }
             const menu = { ...menuSnapshot.docs[0].data(), id: menuSnapshot.docs[0].id };
             
-            // 2. Fetch categories for that menu
             const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menu.id));
             const catSnapshot = await getDocs(catQuery);
             const fetchedCategories = catSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuCategory[];
@@ -69,7 +66,6 @@ export function MenuEditor() {
 
             const categoryIds = fetchedCategories.map(c => c.id);
 
-            // 3. Fetch items for those categories
             if (categoryIds.length > 0) {
                 const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', categoryIds));
                 const itemsSnapshot = await getDocs(itemsQuery);
@@ -118,11 +114,11 @@ export function MenuEditor() {
         const available = formData.get("available") === 'on';
 
         try {
-            if (currentItem.id) { // Edit
+            if (currentItem.id) {
                 const itemRef = doc(db, 'menuItems', currentItem.id);
                 await updateDoc(itemRef, { name, description, price, available });
                 toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
-            } else { // Create
+            } else {
                 const newItemData = { 
                     ...currentItem, 
                     name, 
@@ -138,7 +134,7 @@ export function MenuEditor() {
             }
             fetchData();
             setIsFormOpen(false);
-            setCurrentItem(null);
+            setTimeout(() => setCurrentItem(null), 300);
         } catch (error) {
             console.error("Error saving menu item:", error);
             toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save menu item.' });
@@ -237,6 +233,7 @@ export function MenuEditor() {
               Fill in the details for your menu item. Use the AI assistant to generate a catchy description.
             </DialogDescription>
           </DialogHeader>
+          {currentItem ? (
           <form id="menu-item-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
@@ -268,6 +265,7 @@ export function MenuEditor() {
               </Button>
             </DialogFooter>
           </form>
+          ) : <div className="p-8 flex justify-center"><Loader2 className="animate-spin" /></div>}
         </DialogContent>
       </Dialog>
     </>

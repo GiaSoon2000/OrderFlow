@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useCallback } from 'react';
@@ -21,11 +20,11 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle, Check } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
-import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus, OrderItem } from '@/lib/types';
+import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
 import { cn, firebaseToDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, doc, addDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -52,6 +51,7 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
   const [screen, setScreen] = useState<Screen>('loading');
   const [sessionOrders, setSessionOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [isCartOpen, setIsCartOpen] = useState(false);
   const [pax, setPax] = useState(1);
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
   const [categories, setCategories] = useState<MenuCategory[]>([]);
@@ -126,48 +126,38 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
         if (activeOrders.length > 0) {
-            // A session is active. It started when the first active order was placed.
             const sessionStartTime = activeOrders.reduce((earliest, o) => o.createdAt.getTime() < earliest ? o.createdAt.getTime() : earliest, Infinity);
-            
-            // The orders for this session are all non-completed orders placed since the session started.
             const currentSessionOrders = allOrdersForTable.filter(o => o.createdAt.getTime() >= sessionStartTime && o.status !== 'completed');
             currentSessionOrders.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
             setSessionOrders(currentSessionOrders);
             
-            // Set the screen to status to show the active order, but only if we're not already on the menu
             if (screen !== 'menu') {
               setScreen('status');
             }
 
-            // Persist pax and orderType from the first order of the session
             const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
             if(referenceOrder) {
                 setPax(referenceOrder.pax);
                 setOrderType(referenceOrder.orderType);
             }
         } else {
-          // No active session.
           setSessionOrders([]);
-          // Only reset to the setup screen if we were on the status screen (meaning the session just ended)
-          // or on the initial loading screen. This prevents interrupting a user on the menu/setup screen.
           if (screen === 'status' || screen === 'loading') {
             startNewOrder();
           }
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not process order update.' });
         startNewOrder();
       }
     }, (error) => {
         console.error("Order listener error:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not sync order status.' });
         startNewOrder();
     });
 
     return () => unsubscribe();
-  }, [restaurant.id, tableId, toast, startNewOrder, screen]);
+  }, [restaurant.id, tableId, startNewOrder, screen]);
 
 
   const addToCart = (item: MenuItem) => {
@@ -199,16 +189,12 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const handlePlaceOrUpdateOrder = async () => {
-    if (cart.length === 0) {
-        toast({ variant: 'destructive', title: "Your cart is empty!" });
-        return;
-    }
+    if (cart.length === 0) return;
     if(isSubmitting) return;
     setIsSubmitting(true);
 
     try {
         const orderItems = cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price, station: item.station }));
-        
         const hasActiveOrders = sessionOrders.some(o => o.status !== 'cancelled');
 
         const newOrderPayload = {
@@ -223,9 +209,15 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
             orderType: hasActiveOrders ? sessionOrders.find(o=>o.status !== 'cancelled')!.orderType : orderType,
         };
         await addDoc(collection(db, 'orders'), newOrderPayload);
+        
+        setIsCartOpen(false);
+        // Delay resetting cart to allow UI closure
+        setTimeout(() => {
+            setCart([]);
+            setScreen('status');
+        }, 300);
+        
         toast({ title: hasActiveOrders ? "Order Updated" : "Order Placed", description: "Your items have been sent to the kitchen." });
-        setCart([]);
-        setScreen('status');
     } catch (e) {
         console.error("Could not save order to Firestore.", e);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not place order.' });
@@ -269,13 +261,9 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
             );
         case 'status': {
             const hasTrulyActiveOrders = sessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
-
-            // Fallback: If we are on this screen with no session orders, switch to setup.
             if (sessionOrders.length === 0) {
-                startNewOrder();
                 return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
             }
-
             const grandTotal = sessionOrders.reduce((sum, o) => o.status !== 'cancelled' ? sum + o.totalAmount : sum, 0);
 
             return (
@@ -414,53 +402,52 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
       </main>
 
       {totalItems > 0 && screen === 'menu' && (
-        <Sheet>
-            <SheetTrigger asChild>
-                <div className="fixed bottom-4 right-4 z-50">
-                    <Button size="lg" className="rounded-full shadow-lg h-16 w-auto px-6">
-                        <ShoppingCart className="mr-3 h-6 w-6" />
-                        View Cart ({totalItems}) - ${totalPrice.toFixed(2)}
+        <div className="fixed bottom-4 right-4 z-50">
+            <Button size="lg" className="rounded-full shadow-lg h-16 w-auto px-6" onClick={() => setIsCartOpen(true)}>
+                <ShoppingCart className="mr-3 h-6 w-6" />
+                View Cart ({totalItems}) - ${totalPrice.toFixed(2)}
+            </Button>
+        </div>
+      )}
+
+      <Sheet open={isCartOpen} onOpenChange={setIsCartOpen}>
+        <SheetContent>
+            <SheetHeader>
+                <SheetTitle>Your New Items</SheetTitle>
+            </SheetHeader>
+            <ScrollArea className="h-[calc(100%-160px)] pr-4">
+                <div className="py-4 space-y-4">
+                {cart.map(item => (
+                    <div key={item.id} className="flex items-center gap-4">
+                        <Image src={item.imageUrl} alt={item.name} width={64} height={64} className="rounded-md aspect-square object-cover" data-ai-hint={item.imageHint} />
+                        <div className="flex-1">
+                            <p className="font-semibold">{item.name}</p>
+                            <p className="text-muted-foreground">${item.price.toFixed(2)}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Button size="icon" variant="outline" onClick={() => removeFromCart(item.id)}><Minus className="h-4 w-4"/></Button>
+                            <span className="font-bold w-4 text-center">{item.quantity}</span>
+                            <Button size="icon" variant="outline" onClick={() => addToCart(item)}><Plus className="h-4 w-4"/></Button>
+                        </div>
+                    </div>
+                ))}
+                </div>
+            </ScrollArea>
+            <SheetFooter>
+                <div className="w-full space-y-4">
+                    <Separator />
+                    <div className="flex justify-between font-bold text-xl">
+                        <span>Subtotal</span>
+                        <span>${totalPrice.toFixed(2)}</span>
+                    </div>
+                    <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder} disabled={isSubmitting || cart.length === 0}>
+                        {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {cartButtonText}
                     </Button>
                 </div>
-            </SheetTrigger>
-            <SheetContent>
-                <SheetHeader>
-                    <SheetTitle>Your New Items</SheetTitle>
-                </SheetHeader>
-                <ScrollArea className="h-[calc(100%-160px)] pr-4">
-                    <div className="py-4 space-y-4">
-                    {cart.map(item => (
-                        <div key={item.id} className="flex items-center gap-4">
-                            <Image src={item.imageUrl} alt={item.name} width={64} height={64} className="rounded-md aspect-square object-cover" data-ai-hint={item.imageHint} />
-                            <div className="flex-1">
-                                <p className="font-semibold">{item.name}</p>
-                                <p className="text-muted-foreground">${item.price.toFixed(2)}</p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <Button size="icon" variant="outline" onClick={() => removeFromCart(item.id)}><Minus className="h-4 w-4"/></Button>
-                                <span className="font-bold w-4 text-center">{item.quantity}</span>
-                                <Button size="icon" variant="outline" onClick={() => addToCart(item)}><Plus className="h-4 w-4"/></Button>
-                            </div>
-                        </div>
-                    ))}
-                    </div>
-                </ScrollArea>
-                <SheetFooter>
-                    <div className="w-full space-y-4">
-                        <Separator />
-                        <div className="flex justify-between font-bold text-xl">
-                            <span>Subtotal</span>
-                            <span>${totalPrice.toFixed(2)}</span>
-                        </div>
-                        <Button size="lg" className="w-full" onClick={handlePlaceOrUpdateOrder} disabled={isSubmitting}>
-                            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            {cartButtonText}
-                        </Button>
-                    </div>
-                </SheetFooter>
-            </SheetContent>
-        </Sheet>
-      )}
+            </SheetFooter>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -31,7 +30,7 @@ import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
-import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, addDoc, writeBatch } from "firebase/firestore";
+import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, writeBatch } from "firebase/firestore";
 import { firebaseToDate, cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -241,7 +240,8 @@ export function OrderBoard() {
         });
         
         setIsPaymentOpen(false);
-        setOrdersForPayment([]);
+        // We delay clearing the data to ensure the Dialog finishes closing
+        setTimeout(() => setOrdersForPayment([]), 300);
 
     } catch (e) {
         console.error("Failed to complete transaction", e);
@@ -251,106 +251,14 @@ export function OrderBoard() {
     }
   };
 
-  const paymentDialogMemo = useMemo(() => {
-    if (ordersForPayment.length === 0) return null;
+  const pendingOrders = orders.filter(
+    (order) => order.status === "new" || order.status === "accepted"
+  );
 
-    const subTotal = ordersForPayment.reduce((sum, o) => sum + o.totalAmount, 0);
-    const taxAmount = subTotal * TAX_RATE;
-    const total = subTotal + taxAmount;
-    const tableName = getTableName(ordersForPayment[0]?.tableId);
-
-    return (
-        <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
-            <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Collect Payment for {tableName}</DialogTitle>
-                    <DialogDescription>Review the receipt and select a payment method.</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Receipt</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-2 text-sm">
-                           <ScrollArea className="h-32 pr-4">
-                                {ordersForPayment.flatMap(o => o.items).map((item, index) => (
-                                    <div key={index} className="flex justify-between">
-                                        <span>{item.quantity}x {item.name}</span>
-                                        <span>${(item.quantity * item.price).toFixed(2)}</span>
-                                    </div>
-                                ))}
-                           </ScrollArea>
-                            <Separator />
-                            <div className="flex justify-between">
-                                <span>Subtotal</span>
-                                <span>${subTotal.toFixed(2)}</span>
-                            </div>
-                            <div className="flex justify-between">
-                                <span>Tax ({(TAX_RATE * 100).toFixed(0)}%)</span>
-                                <span>${taxAmount.toFixed(2)}</span>
-                            </div>
-                            <Separator />
-                            <div className="flex justify-between font-bold text-base">
-                                <span>Total</span>
-                                <span>${total.toFixed(2)}</span>
-                            </div>
-                        </CardContent>
-                    </Card>
-                    
-                    <div className="space-y-2">
-                        <Label>Payment Method</Label>
-                        <RadioGroup value={selectedPaymentMethod} onValueChange={(v: PaymentMethod) => setSelectedPaymentMethod(v)} className="flex gap-4">
-                            <Label 
-                                htmlFor="card" 
-                                className={cn(
-                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
-                                    selectedPaymentMethod === 'card' && "bg-primary text-primary-foreground hover:bg-primary/90"
-                                )}>
-                                <RadioGroupItem value="card" id="card" className="sr-only" /> Card
-                            </Label>
-                             <Label 
-                                htmlFor="cash" 
-                                className={cn(
-                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
-                                    selectedPaymentMethod === 'cash' && "bg-primary text-primary-foreground hover:bg-primary/90"
-                                )}>
-                                <RadioGroupItem value="cash" id="cash" className="sr-only" /> Cash
-                            </Label>
-                             <Label 
-                                htmlFor="e-wallet" 
-                                className={cn(
-                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
-                                    selectedPaymentMethod === 'e-wallet' && "bg-primary text-primary-foreground hover:bg-primary/90"
-                                )}>
-                                <RadioGroupItem value="e-wallet" id="e-wallet" className="sr-only" /> E-Wallet
-                            </Label>
-                        </RadioGroup>
-                    </div>
-
-                    {selectedPaymentMethod === 'e-wallet' && (
-                        <div className="flex flex-col items-center gap-2 p-4 border rounded-lg">
-                            <p className="text-sm text-muted-foreground">Scan QR Code to Pay</p>
-                            <Image 
-                                src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=upi://pay?pa=merchant@upi&am=${total.toFixed(2)}`}
-                                alt="Payment QR Code"
-                                width={150}
-                                height={150}
-                            />
-                        </div>
-                    )}
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsPaymentOpen(false)}>Cancel</Button>
-                    <Button onClick={handleCompleteTransaction} disabled={isCompleting}>
-                        {isCompleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        Complete Transaction
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
-  }, [isPaymentOpen, ordersForPayment, selectedPaymentMethod, isCompleting, getTableName]);
-
+  const subTotalForPayment = ordersForPayment.reduce((sum, o) => sum + o.totalAmount, 0);
+  const taxAmountForPayment = subTotalForPayment * TAX_RATE;
+  const totalForPayment = subTotalForPayment + taxAmountForPayment;
+  const tableNameForPayment = ordersForPayment.length > 0 ? getTableName(ordersForPayment[0].tableId) : '';
 
   if (loading) {
       return (
@@ -367,10 +275,6 @@ export function OrderBoard() {
         </div>
       )
   }
-
-  const pendingOrders = orders.filter(
-    (order) => order.status === "new" || order.status === "accepted"
-  );
 
   return (
     <>
@@ -450,11 +354,13 @@ export function OrderBoard() {
           </div>
         ))}
       </div>
+
       <AiBatcher
         open={isBatcherOpen}
         onOpenChange={setIsBatcherOpen}
         pendingOrders={pendingOrders}
       />
+
       <Dialog open={isDetailViewOpen} onOpenChange={setIsDetailViewOpen}>
         <DialogContent>
             <DialogHeader>
@@ -493,7 +399,97 @@ export function OrderBoard() {
             )}
         </DialogContent>
       </Dialog>
-      {paymentDialogMemo}
+
+      <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Collect Payment for {tableNameForPayment}</DialogTitle>
+                    <DialogDescription>Review the receipt and select a payment method.</DialogDescription>
+                </DialogHeader>
+                {ordersForPayment.length > 0 ? (
+                <div className="space-y-4">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Receipt</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-2 text-sm">
+                           <ScrollArea className="h-32 pr-4">
+                                {ordersForPayment.flatMap(o => o.items).map((item, index) => (
+                                    <div key={index} className="flex justify-between">
+                                        <span>{item.quantity}x {item.name}</span>
+                                        <span>${(item.quantity * item.price).toFixed(2)}</span>
+                                    </div>
+                                ))}
+                           </ScrollArea>
+                            <Separator />
+                            <div className="flex justify-between">
+                                <span>Subtotal</span>
+                                <span>${subTotalForPayment.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span>Tax ({(TAX_RATE * 100).toFixed(0)}%)</span>
+                                <span>${taxAmountForPayment.toFixed(2)}</span>
+                            </div>
+                            <Separator />
+                            <div className="flex justify-between font-bold text-base">
+                                <span>Total</span>
+                                <span>${totalForPayment.toFixed(2)}</span>
+                            </div>
+                        </CardContent>
+                    </Card>
+                    
+                    <div className="space-y-2">
+                        <Label>Payment Method</Label>
+                        <RadioGroup value={selectedPaymentMethod} onValueChange={(v: PaymentMethod) => setSelectedPaymentMethod(v)} className="flex gap-4">
+                            <Label 
+                                htmlFor="card" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'card' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
+                                <RadioGroupItem value="card" id="card" className="sr-only" /> Card
+                            </Label>
+                             <Label 
+                                htmlFor="cash" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'cash' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
+                                <RadioGroupItem value="cash" id="cash" className="sr-only" /> Cash
+                            </Label>
+                             <Label 
+                                htmlFor="e-wallet" 
+                                className={cn(
+                                    "flex items-center gap-2 border rounded-md p-2 cursor-pointer flex-1 justify-center transition-colors hover:bg-muted",
+                                    selectedPaymentMethod === 'e-wallet' && "bg-primary text-primary-foreground hover:bg-primary/90"
+                                )}>
+                                <RadioGroupItem value="e-wallet" id="e-wallet" className="sr-only" /> E-Wallet
+                            </Label>
+                        </RadioGroup>
+                    </div>
+
+                    {selectedPaymentMethod === 'e-wallet' && (
+                        <div className="flex flex-col items-center gap-2 p-4 border rounded-lg">
+                            <p className="text-sm text-muted-foreground">Scan QR Code to Pay</p>
+                            <Image 
+                                src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=upi://pay?pa=merchant@upi&am=${totalForPayment.toFixed(2)}`}
+                                alt="Payment QR Code"
+                                width={150}
+                                height={150}
+                            />
+                        </div>
+                    )}
+                </div>
+                ) : <div className="p-8 text-center"><Loader2 className="animate-spin h-8 w-8 mx-auto" /></div>}
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsPaymentOpen(false)}>Cancel</Button>
+                    <Button onClick={handleCompleteTransaction} disabled={isCompleting || ordersForPayment.length === 0}>
+                        {isCompleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Complete Transaction
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </>
   );
 }
