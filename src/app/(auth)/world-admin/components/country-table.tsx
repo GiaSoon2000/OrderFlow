@@ -37,19 +37,22 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Loader2 } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Loader2, LayoutDashboard, Pencil, Trash2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import type { Country, Restaurant } from "@/lib/types";
+import type { Country, Restaurant, Transaction } from "@/lib/types";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useRouter } from "next/navigation";
 
 export function CountryTable() {
+  const router = useRouter();
   const [countries, setCountries] = React.useState<Country[]>([]);
   const [allRestaurants, setAllRestaurants] = React.useState<Restaurant[]>([]);
+  const [allTransactions, setAllTransactions] = React.useState<Transaction[]>([]);
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [isAlertOpen, setIsAlertOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -60,15 +63,19 @@ export function CountryTable() {
   const fetchData = React.useCallback(async () => {
     setLoading(true);
     try {
-        const [countriesSnapshot, restaurantsSnapshot] = await Promise.all([
+        const [countriesSnapshot, restaurantsSnapshot, transactionsSnapshot] = await Promise.all([
             getDocs(collection(db, "countries")),
             getDocs(collection(db, "restaurants")),
+            getDocs(collection(db, "transactions")),
         ]);
         const fetchedCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
         setCountries(fetchedCountries);
 
         const fetchedRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
         setAllRestaurants(fetchedRestaurants);
+
+        const fetchedTransactions = transactionsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Transaction[];
+        setAllTransactions(fetchedTransactions);
     } catch(e) {
         console.error("Failed to load data from Firestore", e);
         toast({ variant: "destructive", title: "Error", description: "Could not load country data." });
@@ -81,15 +88,37 @@ export function CountryTable() {
     fetchData();
   }, [fetchData]);
 
-  const restaurantsPerCountry = React.useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const restaurant of allRestaurants) {
-        if(restaurant.countryId) {
-            counts[restaurant.countryId] = (counts[restaurant.countryId] || 0) + 1;
+  const countryStats = React.useMemo(() => {
+    const stats: Record<string, { restaurantCount: number, revenue: number, transactions: number }> = {};
+    
+    // Initialize stats for each country
+    countries.forEach(c => {
+        stats[c.id] = { restaurantCount: 0, revenue: 0, transactions: 0 };
+    });
+
+    // Count restaurants per country
+    allRestaurants.forEach(r => {
+        if (r.countryId && stats[r.countryId]) {
+            stats[r.countryId].restaurantCount++;
         }
-    }
-    return counts;
-  }, [allRestaurants]);
+    });
+
+    // Aggregate transactions per country
+    const restaurantToCountryMap = allRestaurants.reduce((acc, r) => {
+        acc[r.id] = r.countryId;
+        return acc;
+    }, {} as Record<string, string>);
+
+    allTransactions.forEach(t => {
+        const countryId = restaurantToCountryMap[t.restaurantId];
+        if (countryId && stats[countryId]) {
+            stats[countryId].revenue += t.totalAmount;
+            stats[countryId].transactions++;
+        }
+    });
+
+    return stats;
+  }, [countries, allRestaurants, allTransactions]);
 
   const handleEdit = (country: Country) => {
     setCurrentCountry(country);
@@ -104,6 +133,10 @@ export function CountryTable() {
   const handleDelete = (country: Country) => {
     setCurrentCountry(country);
     setIsAlertOpen(true);
+  };
+
+  const handleViewDashboard = (countryId: string) => {
+    router.push(`/country-admin?countryId=${countryId}`);
   };
 
   const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -183,6 +216,8 @@ export function CountryTable() {
               <TableHead>Country Name</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Restaurants</TableHead>
+              <TableHead>Total Transactions</TableHead>
+              <TableHead>Total Revenue</TableHead>
               <TableHead>
                 <span className="sr-only">Actions</span>
               </TableHead>
@@ -197,7 +232,9 @@ export function CountryTable() {
                     {country.status}
                   </Badge>
                 </TableCell>
-                <TableCell>{restaurantsPerCountry[country.id] || 0}</TableCell>
+                <TableCell>{countryStats[country.id]?.restaurantCount || 0}</TableCell>
+                <TableCell>{countryStats[country.id]?.transactions || 0}</TableCell>
+                <TableCell>${(countryStats[country.id]?.revenue || 0).toFixed(2)}</TableCell>
                 <TableCell>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -208,8 +245,15 @@ export function CountryTable() {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                      <DropdownMenuItem onClick={() => handleEdit(country)}>Edit</DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleDelete(country)} className="text-destructive">Delete</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleViewDashboard(country.id)}>
+                        <LayoutDashboard className="mr-2 h-4 w-4" /> View Dashboard
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleEdit(country)}>
+                        <Pencil className="mr-2 h-4 w-4" /> Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleDelete(country)} className="text-destructive">
+                        <Trash2 className="mr-2 h-4 w-4" /> Delete
+                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </TableCell>

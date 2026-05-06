@@ -1,10 +1,11 @@
 
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
+import { useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Building, DollarSign, ListOrdered, Users } from "lucide-react";
+import { Building, DollarSign, ListOrdered, Users, ArrowLeft } from "lucide-react";
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Country, Transaction, Restaurant, Order } from '@/lib/types';
 import { RestaurantTable } from './components/restaurant-table';
@@ -13,6 +14,9 @@ import { db } from '@/lib/firebase';
 import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
 import { firebaseToDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { Badge } from '@/components/ui/badge';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
 
 interface CountryStats {
   revenue: number;
@@ -29,8 +33,11 @@ const calculatePercentageChange = (current: number, previous: number) => {
     return ((current - previous) / previous) * 100;
 }
 
-export default function CountryAdminDashboard() {
+function CountryDashboardContent() {
   const { user, loading: authLoading } = useAuth();
+  const searchParams = useSearchParams();
+  const queryCountryId = searchParams.get('countryId');
+  
   const [country, setCountry] = useState<Country | null>(null);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [countryTransactions, setCountryTransactions] = useState<Transaction[]>([]);
@@ -40,12 +47,16 @@ export default function CountryAdminDashboard() {
   const { toast } = useToast();
 
   useEffect(() => {
-    if (user && user.countryId) {
+    const effectiveCountryId = (queryCountryId && user?.role === 'WorldAdmin') 
+        ? queryCountryId 
+        : user?.countryId;
+
+    if (effectiveCountryId) {
       const fetchData = async () => {
         setLoading(true);
         try {
           // Fetch country
-          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", user.countryId!));
+          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", effectiveCountryId));
           const countrySnapshot = await getDocs(countryQuery);
           const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
           setCountry(currentCountry);
@@ -130,11 +141,11 @@ export default function CountryAdminDashboard() {
     } else if (!authLoading) {
         setLoading(false);
     }
-  }, [user, authLoading, toast]);
+  }, [user, authLoading, toast, queryCountryId]);
 
   if (loading || authLoading) {
     return (
-      <>
+      <div className="space-y-8">
         <div className="flex items-center justify-between">
             <Skeleton className="h-8 w-48" />
         </div>
@@ -152,18 +163,30 @@ export default function CountryAdminDashboard() {
                 </CardContent>
             </Card>
         </div>
-      </>
+      </div>
     );
   }
 
   if (!country || !stats) {
-    return <div>Could not load country data for your user. Ensure your user is assigned to a country.</div>
+    return <div>Could not load country data. Ensure the country ID is correct and you have permissions.</div>
   }
 
   return (
       <>
-          <div className="flex items-center justify-between">
-              <h1 className="text-2xl font-bold">{country.name} Dashboard</h1>
+          <div className="flex flex-col gap-4 mb-6">
+            {queryCountryId && (
+                <Link href="/world-admin/countries">
+                    <Button variant="ghost" size="sm" className="-ml-2">
+                        <ArrowLeft className="mr-2 h-4 w-4" /> Back to Countries
+                    </Button>
+                </Link>
+            )}
+            <div className="flex items-center justify-between">
+                <h1 className="text-2xl font-bold flex items-center gap-2">
+                    {country.name} Dashboard
+                    {queryCountryId && <Badge variant="secondary">Admin View</Badge>}
+                </h1>
+            </div>
           </div>
           <div className="grid gap-4 md:grid-cols-2 md:gap-8 lg:grid-cols-4">
               <Card>
@@ -219,4 +242,12 @@ export default function CountryAdminDashboard() {
           </div>
       </>
   )
+}
+
+export default function CountryAdminDashboard() {
+    return (
+        <Suspense fallback={<Skeleton className="h-screen w-full" />}>
+            <CountryDashboardContent />
+        </Suspense>
+    )
 }
