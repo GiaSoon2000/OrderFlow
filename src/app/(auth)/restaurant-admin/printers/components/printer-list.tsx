@@ -54,6 +54,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { Skeleton } from "@/components/ui/skeleton";
+import { forceResetUI } from "@/lib/utils";
 
 export function PrinterList() {
   const { user } = useAuth();
@@ -130,7 +131,11 @@ export function PrinterList() {
       }
       fetchData();
       setIsFormOpen(false);
-      setCurrentPrinter(null);
+      // Buffered data reset to ensure UI integrity during closing phase
+      setTimeout(() => {
+          setCurrentPrinter(null);
+          forceResetUI();
+      }, 400);
     } catch (error) {
       console.error("Error saving printer:", error);
       toast({ variant: 'destructive', title: 'Error', description: 'Could not save printer.' });
@@ -151,7 +156,30 @@ export function PrinterList() {
         }
     }
     setIsAlertOpen(false);
-    setCurrentPrinter(null);
+    setTimeout(() => {
+        setCurrentPrinter(null);
+        forceResetUI();
+    }, 400);
+  };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentPrinter(null);
+            forceResetUI();
+        }, 400);
+    }
+  };
+
+  const handleAlertOpenChange = (open: boolean) => {
+    setIsAlertOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentPrinter(null);
+            forceResetUI();
+        }, 400);
+    }
   };
 
   if (loading) {
@@ -224,7 +252,7 @@ export function PrinterList() {
         </Table>
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{currentPrinter ? "Edit Printer" : "Create Printer"}</DialogTitle>
@@ -236,11 +264,11 @@ export function PrinterList() {
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
                 <Label htmlFor="name">Name</Label>
-                <Input id="name" name="name" defaultValue={currentPrinter?.name} />
+                <Input id="name" name="name" defaultValue={currentPrinter?.name} required />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="ipAddress">IP Address</Label>
-                <Input id="ipAddress" name="ipAddress" defaultValue={currentPrinter?.ipAddress} />
+                <Input id="ipAddress" name="ipAddress" defaultValue={currentPrinter?.ipAddress} required />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="station">Station</Label>
@@ -261,7 +289,7 @@ export function PrinterList() {
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save changes
@@ -271,7 +299,7 @@ export function PrinterList() {
         </DialogContent>
       </Dialog>
       
-      <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
+      <AlertDialog open={isAlertOpen} onOpenChange={handleAlertOpenChange}>
         <AlertDialogContent>
             <AlertDialogHeader>
                 <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
