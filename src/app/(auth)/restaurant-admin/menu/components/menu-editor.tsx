@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback } from 'react';
@@ -31,6 +32,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, addDoc, updateDoc, doc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
+import { forceResetUI } from '@/lib/utils';
 
 export function MenuEditor() {
     const { user } = useAuth();
@@ -52,7 +54,6 @@ export function MenuEditor() {
             const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', user.restaurantId));
             const menuSnapshot = await getDocs(menuQuery);
             if (menuSnapshot.empty) {
-                console.warn("No menu found for this restaurant");
                 setCategories([]);
                 setItems([]);
                 return;
@@ -75,12 +76,11 @@ export function MenuEditor() {
                 setItems([]);
             }
         } catch (e) {
-            console.error("Failed to load menu from Firestore:", e);
-            toast({ variant: 'destructive', title: 'Error', description: 'Could not load menu.' });
+            console.error("Failed to load menu:", e);
         } finally {
             setLoading(false);
         }
-    }, [user?.restaurantId, toast]);
+    }, [user?.restaurantId]);
 
     useEffect(() => {
         fetchData();
@@ -95,7 +95,7 @@ export function MenuEditor() {
 
     const handleCreate = (categoryId: string) => {
         setCurrentItem({ 
-            id: '', categoryId, name: '', description: '', price: 0, imageUrl: '', imageHint: '', available: true, station: 'kitchen'
+            id: '', categoryId, name: '', description: '', price: 0, imageUrl: 'https://picsum.photos/seed/placeholder/600/400', imageHint: 'food', available: true, station: 'kitchen'
         });
         setItemNameForGen('');
         setItemDescForGen('');
@@ -125,8 +125,6 @@ export function MenuEditor() {
                     description, 
                     price, 
                     available, 
-                    imageUrl: 'https://picsum.photos/seed/newitem/600/400',
-                    imageHint: 'food'
                 };
                 delete (newItemData as any).id;
                 await addDoc(collection(db, 'menuItems'), newItemData);
@@ -134,7 +132,10 @@ export function MenuEditor() {
             }
             fetchData();
             setIsFormOpen(false);
-            setTimeout(() => setCurrentItem(null), 300);
+            setTimeout(() => {
+                setCurrentItem(null);
+                forceResetUI();
+            }, 400);
         } catch (error) {
             console.error("Error saving menu item:", error);
             toast({ variant: 'destructive', title: 'Database Error', description: 'Could not save menu item.' });
@@ -165,11 +166,19 @@ export function MenuEditor() {
         }
     };
 
+    const handleFormOpenChange = (open: boolean) => {
+        setIsFormOpen(open);
+        if (!open) {
+            setTimeout(() => {
+                setCurrentItem(null);
+                forceResetUI();
+            }, 400);
+        }
+    };
+
   if (loading || !user) {
     return (
         <div className="space-y-4">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-48 w-full" />
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-48 w-full" />
         </div>
@@ -225,12 +234,12 @@ export function MenuEditor() {
         ))}
       </Accordion>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{currentItem?.id ? "Edit Menu Item" : "Create Menu Item"}</DialogTitle>
             <DialogDescription>
-              Fill in the details for your menu item. Use the AI assistant to generate a catchy description.
+              Fill in the details for your menu item.
             </DialogDescription>
           </DialogHeader>
           {currentItem ? (
@@ -258,7 +267,7 @@ export function MenuEditor() {
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Changes

@@ -25,3 +25,19 @@ export function firebaseToDate(timestamp: any): Date {
   }
   return date;
 }
+
+/**
+ * Aggressive failsafe to reset global body styles that might get stuck
+ * after a modal or sheet closes improperly due to rapid state updates.
+ */
+export function forceResetUI() {
+  if (typeof document !== 'undefined') {
+    // Small delay to allow library cleanup to finish first
+    setTimeout(() => {
+      document.body.style.pointerEvents = 'auto';
+      document.body.style.overflow = 'auto';
+      // Also check for data-scroll-locked attribute which some libraries use
+      document.body.removeAttribute('data-scroll-locked');
+    }, 300);
+  }
+}

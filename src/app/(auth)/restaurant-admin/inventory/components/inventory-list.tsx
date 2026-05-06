@@ -43,6 +43,7 @@ import type { InventoryItem } from "@/lib/types";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { Skeleton } from "@/components/ui/skeleton";
+import { forceResetUI } from "@/lib/utils";
 
 type Unit = 'kg' | 'liters' | 'units';
 
@@ -65,12 +66,11 @@ export function InventoryList() {
         const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as InventoryItem[];
         setInventory(items.sort((a, b) => a.name.localeCompare(b.name)));
     } catch (e) {
-        console.error("Failed to load inventory from Firestore", e);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not load inventory.' });
+        console.error("Failed to load inventory:", e);
     } finally {
         setLoading(false);
     }
-  }, [user?.restaurantId, toast]);
+  }, [user?.restaurantId]);
 
   React.useEffect(() => {
     fetchData();
@@ -113,19 +113,21 @@ export function InventoryList() {
     };
 
     try {
-        if (currentItem) { // Editing
+        if (currentItem) {
             await updateDoc(doc(db, 'inventoryItems', currentItem.id), newDoc);
             toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
-        } else { // Creating
+        } else {
             await addDoc(collection(db, 'inventoryItems'), newDoc);
             toast({ title: "Item Created", description: `Successfully created ${name}.` });
         }
         fetchData();
         setIsFormOpen(false);
-        setCurrentItem(null);
+        setTimeout(() => {
+            setCurrentItem(null);
+            forceResetUI();
+        }, 400);
     } catch (error) {
         console.error("Error saving inventory item:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not save item.' });
     } finally {
         setIsSubmitting(false);
     }
@@ -145,26 +147,19 @@ export function InventoryList() {
         return;
     }
 
-    const wasBelowReorder = currentItem.stock <= currentItem.reorderLevel;
     const newStock = currentItem.stock + additionalStock;
 
     try {
         await updateDoc(doc(db, 'inventoryItems', currentItem.id), { stock: newStock });
         fetchData();
-        toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added to ${currentItem.name}.` });
-        
-        if (wasBelowReorder && newStock > currentItem.reorderLevel) {
-            toast({
-                title: "Stock Level Restored!",
-                description: `Stock for ${currentItem.name} is now above reorder level.`,
-                variant: "default"
-            });
-        }
+        toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added.` });
         setIsStockOpen(false);
-        setCurrentItem(null);
+        setTimeout(() => {
+            setCurrentItem(null);
+            forceResetUI();
+        }, 400);
     } catch (error) {
         console.error("Error updating stock:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not update stock.' });
     } finally {
         setIsSubmitting(false);
     }
@@ -173,11 +168,30 @@ export function InventoryList() {
   const handleDelete = async (item: InventoryItem) => {
     try {
         await deleteDoc(doc(db, 'inventoryItems', item.id));
-        toast({ title: "Item Deleted", description: `${item.name} has been removed from inventory.` });
+        toast({ title: "Item Deleted", description: `${item.name} removed.` });
         fetchData();
     } catch (error) {
         console.error("Error deleting item:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not delete item.' });
+    }
+  };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentItem(null);
+            forceResetUI();
+        }, 400);
+    }
+  };
+
+  const handleStockOpenChange = (open: boolean) => {
+    setIsStockOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentItem(null);
+            forceResetUI();
+        }, 400);
     }
   };
 
@@ -245,7 +259,6 @@ export function InventoryList() {
                             <DropdownMenuTrigger asChild>
                             <Button aria-haspopup="true" size="icon" variant="ghost">
                                 <MoreHorizontal className="h-4 w-4" />
-                                <span className="sr-only">Toggle menu</span>
                             </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -263,13 +276,11 @@ export function InventoryList() {
         </Table>
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{currentItem ? "Edit Inventory Item" : "Create Inventory Item"}</DialogTitle>
-            <DialogDescription>
-              {currentItem ? "Update the item details." : "Add a new item to your inventory."}
-            </DialogDescription>
+            <DialogDescription>Update the item details.</DialogDescription>
           </DialogHeader>
           <form id="inventory-item-form" onSubmit={handleFormSubmit}>
             <div className="grid gap-4 py-4">
@@ -304,7 +315,7 @@ export function InventoryList() {
                 </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Changes
@@ -314,12 +325,12 @@ export function InventoryList() {
         </DialogContent>
       </Dialog>
       
-      <Dialog open={isStockOpen} onOpenChange={setIsStockOpen}>
+      <Dialog open={isStockOpen} onOpenChange={handleStockOpenChange}>
         <DialogContent className="sm:max-w-sm">
             <DialogHeader>
                 <DialogTitle>Add Stock for {currentItem?.name}</DialogTitle>
                 <DialogDescription>
-                    Enter the amount of stock you are adding. Current stock is {currentItem?.stock} {currentItem?.unit}.
+                    Enter the amount of stock you are adding.
                 </DialogDescription>
             </DialogHeader>
             <form id="add-stock-form" onSubmit={handleStockSubmit}>
@@ -330,7 +341,7 @@ export function InventoryList() {
                     </div>
                 </div>
                 <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setIsStockOpen(false)}>Cancel</Button>
+                    <Button type="button" variant="outline" onClick={() => handleStockOpenChange(false)}>Cancel</Button>
                     <Button type="submit" disabled={isSubmitting}>
                         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         Add Stock

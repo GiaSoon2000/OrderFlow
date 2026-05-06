@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback } from 'react';
@@ -10,7 +11,6 @@ import {
   SheetHeader,
   SheetTitle,
   SheetFooter,
-  SheetTrigger,
 } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -21,7 +21,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ShoppingCart, Plus, Minus, UtensilsCrossed, Clock, Loader2, Info, CheckCircle, Check } from 'lucide-react';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
-import { cn, firebaseToDate } from '@/lib/utils';
+import { cn, firebaseToDate, forceResetUI } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
@@ -75,7 +75,6 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
       const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', restaurant.id));
       const menuSnapshot = await getDocs(menuQuery);
       if (menuSnapshot.empty) {
-        console.warn("Menu not found for restaurant:", restaurant.id);
         setCategories([]);
         setItems([]);
         return;
@@ -98,7 +97,7 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
       }
     } catch (error) {
       console.error("Error fetching menu:", error);
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not load the menu. Please try again later.' });
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not load the menu.' });
     } finally {
       setLoadingMenu(false);
     }
@@ -126,13 +125,12 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
         if (activeOrders.length > 0) {
-            const sessionStartTime = activeOrders.reduce((earliest, o) => o.createdAt.getTime() < earliest ? o.createdAt.getTime() : earliest, Infinity);
-            const currentSessionOrders = allOrdersForTable.filter(o => o.createdAt.getTime() >= sessionStartTime && o.status !== 'completed');
+            const currentSessionOrders = [...allOrdersForTable].filter(o => o.status !== 'completed');
             currentSessionOrders.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
             setSessionOrders(currentSessionOrders);
             
-            if (screen !== 'menu') {
+            if (screen === 'loading' || screen === 'setup') {
               setScreen('status');
             }
 
@@ -149,11 +147,7 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         }
       } catch (error) {
         console.error("Error processing order snapshot:", error);
-        startNewOrder();
       }
-    }, (error) => {
-        console.error("Order listener error:", error);
-        startNewOrder();
     });
 
     return () => unsubscribe();
@@ -211,11 +205,12 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         await addDoc(collection(db, 'orders'), newOrderPayload);
         
         setIsCartOpen(false);
-        // Delay resetting cart to allow UI closure
+        // Delay resetting cart to allow UI closure and backdrop cleanup
         setTimeout(() => {
             setCart([]);
             setScreen('status');
-        }, 300);
+            forceResetUI();
+        }, 400);
         
         toast({ title: hasActiveOrders ? "Order Updated" : "Order Placed", description: "Your items have been sent to the kitchen." });
     } catch (e) {
@@ -223,6 +218,13 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         toast({ variant: 'destructive', title: 'Error', description: 'Could not place order.' });
     } finally {
         setIsSubmitting(false);
+    }
+  };
+
+  const handleCartOpenChange = (open: boolean) => {
+    setIsCartOpen(open);
+    if (!open) {
+      forceResetUI();
     }
   };
 
@@ -261,9 +263,6 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
             );
         case 'status': {
             const hasTrulyActiveOrders = sessionOrders.some(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
-            if (sessionOrders.length === 0) {
-                return <div className="text-center p-8"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></div>;
-            }
             const grandTotal = sessionOrders.reduce((sum, o) => o.status !== 'cancelled' ? sum + o.totalAmount : sum, 0);
 
             return (
@@ -292,17 +291,11 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
                                                     <li key={index} className={cn("flex justify-between items-start", order.status === 'cancelled' && "line-through text-muted-foreground")}>
                                                         <div>
                                                             <span className="font-semibold">{item.quantity}x</span> {item.name}
-                                                            {item.quantity > 1 && (
-                                                                <div className="text-xs text-muted-foreground">
-                                                                    @ ${item.price.toFixed(2)} each
-                                                                </div>
-                                                            )}
                                                         </div>
                                                         <div className="font-semibold">${(item.price * item.quantity).toFixed(2)}</div>
                                                     </li>
                                                 ))}
                                             </ul>
-                                            {order.status === 'cancelled' && <p className="text-xs text-destructive mt-2 font-medium">This order was cancelled.</p>}
                                         </div>
                                     ))}
                                 </div>
@@ -319,8 +312,8 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
                                 <Button className="w-full" onClick={() => setScreen('menu')}>Add More Items</Button>
                             ) : (
                                 <div className="space-y-2 text-center">
-                                    <p className="text-muted-foreground">All active orders for this session have been resolved.</p>
-                                    <Button className="w-full" onClick={startNewOrder}>Start New Session</Button>
+                                    <p className="text-muted-foreground">Waiting for new activity.</p>
+                                    <Button className="w-full" onClick={startNewOrder}>New Order Session</Button>
                                 </div>
                             )}
                         </CardContent>
@@ -410,7 +403,7 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
         </div>
       )}
 
-      <Sheet open={isCartOpen} onOpenChange={setIsCartOpen}>
+      <Sheet open={isCartOpen} onOpenChange={handleCartOpenChange}>
         <SheetContent>
             <SheetHeader>
                 <SheetTitle>Your New Items</SheetTitle>

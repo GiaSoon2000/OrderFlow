@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -31,7 +32,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
 import { db } from "@/lib/firebase";
 import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, writeBatch } from "firebase/firestore";
-import { firebaseToDate, cn } from "@/lib/utils";
+import { firebaseToDate, cn, forceResetUI } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const statusColumns: OrderStatus[] = ["new", "accepted", "preparing", "ready"];
@@ -83,9 +84,8 @@ export function OrderBoard() {
         setPrinters(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[]);
     } catch (error) {
         console.error("Error fetching printers:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not load printer configurations.' });
     }
-  }, [restaurantId, toast]);
+  }, [restaurantId]);
 
   const fetchTables = useCallback(async () => {
     if (!restaurantId) return;
@@ -95,9 +95,8 @@ export function OrderBoard() {
         setTables(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[]);
     } catch (error) {
         console.error("Error fetching tables:", error);
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not load table data.' });
     }
-  }, [restaurantId, toast]);
+  }, [restaurantId]);
 
 
   useEffect(() => {
@@ -124,14 +123,10 @@ export function OrderBoard() {
       })) as Order[];
       setOrders(fetchedOrders);
       setLoading(false);
-    }, (error) => {
-      console.error("Error fetching real-time orders:", error);
-      toast({ variant: 'destructive', title: 'Error', description: 'Could not load live orders.' });
-      setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [restaurantId, toast, fetchPrinters, fetchTables]);
+  }, [restaurantId, fetchPrinters, fetchTables]);
 
   const simulateStationPrinting = (order: Order) => {
     if (!restaurantId) return;
@@ -148,12 +143,6 @@ export function OrderBoard() {
             toast({
                 title: `Printing to ${stationPrinter.name} (${station})`,
                 description: `Order #${order.id.slice(-6)}: ${items.join(', ')}`
-            })
-        } else {
-             toast({
-                variant: 'destructive',
-                title: `No Online Printer for ${station} station!`,
-                description: `Could not print items for order #${order.id.slice(-6)}.`
             })
         }
     });
@@ -189,7 +178,7 @@ export function OrderBoard() {
         toast({
             variant: 'destructive',
             title: 'Not all orders are ready',
-            description: "There are other orders for this table that are not yet 'Ready for Pickup'. Please prepare all items before collecting payment."
+            description: "Some items for this table are still being prepared."
         });
         return;
     }
@@ -216,14 +205,13 @@ export function OrderBoard() {
             tableId: firstOrder.tableId,
             items: combinedItems,
             totalAmount: grandTotal,
-            createdAt: new Date(), // Transaction time is now
+            createdAt: new Date(),
             pax: firstOrder.pax,
             orderType: firstOrder.orderType,
             paymentMethod: selectedPaymentMethod,
         };
         
         const batch = writeBatch(db);
-        
         const transactionRef = doc(collection(db, 'transactions'));
         batch.set(transactionRef, transactionPayload);
         
@@ -236,18 +224,40 @@ export function OrderBoard() {
 
         toast({
             title: 'Transaction Complete',
-            description: `Payment of $${grandTotal.toFixed(2)} recorded for ${getTableName(firstOrder.tableId)}.`
+            description: `Payment recorded for ${getTableName(firstOrder.tableId)}.`
         });
         
         setIsPaymentOpen(false);
-        // We delay clearing the data to ensure the Dialog finishes closing
-        setTimeout(() => setOrdersForPayment([]), 300);
+        // Buffered data reset to ensure UI integrity during closing phase
+        setTimeout(() => {
+            setOrdersForPayment([]);
+            forceResetUI();
+        }, 400);
 
     } catch (e) {
         console.error("Failed to complete transaction", e);
         toast({ variant: 'destructive', title: "Error", description: "Could not save transaction." });
-    } finally {
         setIsCompleting(false);
+    }
+  };
+
+  const handlePaymentOpenChange = (open: boolean) => {
+    setIsPaymentOpen(open);
+    if (!open) {
+      setTimeout(() => {
+        setOrdersForPayment([]);
+        forceResetUI();
+      }, 400);
+    }
+  };
+
+  const handleDetailOpenChange = (open: boolean) => {
+    setIsDetailViewOpen(open);
+    if (!open) {
+      setTimeout(() => {
+        setSelectedOrder(null);
+        forceResetUI();
+      }, 400);
     }
   };
 
@@ -267,7 +277,6 @@ export function OrderBoard() {
                 <div key={status} className="flex flex-col gap-4">
                     <h2 className="font-bold text-xl">{statusMap[status].title}</h2>
                     <div className="space-y-4">
-                        <Skeleton className="h-40 w-full" />
                         <Skeleton className="h-40 w-full" />
                     </div>
                 </div>
@@ -298,17 +307,13 @@ export function OrderBoard() {
                 .map((order) => (
                   <Card key={order.id}>
                     <CardHeader>
-                      <CardTitle className="flex justify-between items-center">
-                        <span>{getTableName(order.tableId)}</span>
-                        <Badge variant="outline">
-                          {formatDistanceToNow(order.createdAt, {
-                            addSuffix: true,
-                          })}
+                      <CardTitle className="flex justify-between items-center text-base">
+                        <span className="truncate">{getTableName(order.tableId)}</span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {formatDistanceToNow(order.createdAt, { addSuffix: true })}
                         </Badge>
                       </CardTitle>
-                      <CardDescription>
-                        Order #{order.id.slice(-6)}
-                      </CardDescription>
+                      <CardDescription>Order #{order.id.slice(-6)}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
                        <div className="text-sm text-muted-foreground">
@@ -326,23 +331,15 @@ export function OrderBoard() {
                                 variant="destructive"
                                 className="w-full"
                                 onClick={() => handleUpdateStatus(order, 'cancelled')}
-                            >
-                                <XCircle className="mr-2 h-4 w-4" />
-                                Reject
+                            > Reject
                             </Button>
                         )}
                         {statusMap[status].title === "Ready for Pickup" ? (
-                            <Button
-                                className="w-full"
-                                onClick={() => handleInitiatePayment(order)}
-                            >
+                            <Button className="w-full" onClick={() => handleInitiatePayment(order)}>
                                 Collect Payment
                             </Button>
                         ) : statusMap[status].next && (
-                            <Button
-                                className="w-full"
-                                onClick={() => handleUpdateStatus(order, statusMap[status].next!)}
-                            >
+                            <Button className="w-full" onClick={() => handleUpdateStatus(order, statusMap[status].next!)}>
                                 {order.status === 'new' ? 'Accept' : `Mark as ${statusMap[statusMap[status].next!].title}`}
                             </Button>
                         )}
@@ -357,21 +354,19 @@ export function OrderBoard() {
 
       <AiBatcher
         open={isBatcherOpen}
-        onOpenChange={setIsBatcherOpen}
+        onOpenChange={(v) => { setIsBatcherOpen(v); if(!v) forceResetUI(); }}
         pendingOrders={pendingOrders}
       />
 
-      <Dialog open={isDetailViewOpen} onOpenChange={setIsDetailViewOpen}>
+      <Dialog open={isDetailViewOpen} onOpenChange={handleDetailOpenChange}>
         <DialogContent>
             <DialogHeader>
                 <DialogTitle>Order Details</DialogTitle>
-                <DialogDescription>
-                    Order #{selectedOrder?.id.slice(-6)} for {getTableName(selectedOrder?.tableId || '')}
-                </DialogDescription>
+                <DialogDescription>Order #{selectedOrder?.id.slice(-6)} for {getTableName(selectedOrder?.tableId || '')}</DialogDescription>
             </DialogHeader>
             {selectedOrder && (
                 <div className="space-y-4">
-                     <div className="text-sm text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1">
+                    <div className="text-sm text-muted-foreground grid grid-cols-2 gap-2">
                         <span>Placed {formatDistanceToNow(selectedOrder.createdAt, { addSuffix: true })}</span>
                         <span className="capitalize">Type: {selectedOrder.orderType}</span>
                         <span>Table: {getTableName(selectedOrder.tableId)}</span>
@@ -384,7 +379,7 @@ export function OrderBoard() {
                           <ul className="list-disc pl-5 space-y-1 text-sm">
                               {selectedOrder.items.map((item, index) => (
                                   <li key={index}>
-                                      <span className="font-bold">{item.quantity}x</span> {item.name} ({item.station}) - ${(item.price * item.quantity).toFixed(2)}
+                                      <span className="font-bold">{item.quantity}x</span> {item.name} (${(item.price * item.quantity).toFixed(2)})
                                   </li>
                               ))}
                           </ul>
@@ -400,17 +395,17 @@ export function OrderBoard() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isPaymentOpen} onOpenChange={setIsPaymentOpen}>
+      <Dialog open={isPaymentOpen} onOpenChange={handlePaymentOpenChange}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>Collect Payment for {tableNameForPayment}</DialogTitle>
-                    <DialogDescription>Review the receipt and select a payment method.</DialogDescription>
+                    <DialogDescription>Select a payment method to complete orders.</DialogDescription>
                 </DialogHeader>
                 {ordersForPayment.length > 0 ? (
                 <div className="space-y-4">
                     <Card>
-                        <CardHeader>
-                            <CardTitle>Receipt</CardTitle>
+                        <CardHeader className="pb-2">
+                            <CardTitle className="text-sm">Receipt Summary</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-2 text-sm">
                            <ScrollArea className="h-32 pr-4">
@@ -432,7 +427,7 @@ export function OrderBoard() {
                             </div>
                             <Separator />
                             <div className="flex justify-between font-bold text-base">
-                                <span>Total</span>
+                                <span>Total Amount</span>
                                 <span>${totalForPayment.toFixed(2)}</span>
                             </div>
                         </CardContent>
@@ -469,7 +464,7 @@ export function OrderBoard() {
                     </div>
 
                     {selectedPaymentMethod === 'e-wallet' && (
-                        <div className="flex flex-col items-center gap-2 p-4 border rounded-lg">
+                        <div className="flex flex-col items-center gap-2 p-4 border rounded-lg animate-in fade-in zoom-in duration-200">
                             <p className="text-sm text-muted-foreground">Scan QR Code to Pay</p>
                             <Image 
                                 src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=upi://pay?pa=merchant@upi&am=${totalForPayment.toFixed(2)}`}
