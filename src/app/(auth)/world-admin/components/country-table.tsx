@@ -295,7 +295,7 @@ export function CountryTable() {
               </div>
               <div className="flex items-center gap-4">
                 <Label htmlFor="status">Status is Active</Label>
-                <Switch id="status" name="status" defaultChecked={currentCountry ? country.status === 'active' : true} />
+                <Switch id="status" name="status" defaultChecked={currentCountry ? currentCountry.status === 'active' : true} />
               </div>
             </div>
             <DialogFooter>
