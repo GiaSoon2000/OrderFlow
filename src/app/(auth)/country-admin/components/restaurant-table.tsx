@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, LayoutDashboard, Pencil } from "lucide-react";
 import type { Restaurant, Transaction, Order } from "@/lib/types";
 import { useRouter } from "next/navigation";
 
@@ -60,11 +60,7 @@ export function RestaurantTable({
   }, [restaurants, transactions, orders]);
 
   const handleViewDashboard = (restaurantId: string) => {
-    // This is a placeholder. In a real app you'd likely want to do something
-    // more specific like logging in as that user or navigating to a specific dashboard
-    // with query params. For now, we can just log it.
-    console.log(`Navigate to dashboard for restaurant: ${restaurantId}`);
-    // A potential navigation: router.push(`/restaurant-admin?impersonate=${restaurantId}`);
+    router.push(`/restaurant-admin?restaurantId=${restaurantId}`);
   }
 
 
@@ -84,6 +80,13 @@ export function RestaurantTable({
           </TableRow>
         </TableHeader>
         <TableBody>
+          {restaurantStats.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={6} className="h-24 text-center">
+                No restaurants found.
+              </TableCell>
+            </TableRow>
+          )}
           {restaurantStats.map((restaurant) => (
             <TableRow key={restaurant.id}>
               <TableCell className="font-medium">{restaurant.name}</TableCell>
@@ -105,8 +108,12 @@ export function RestaurantTable({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => handleViewDashboard(restaurant.id)}>View Dashboard</DropdownMenuItem>
-                    <DropdownMenuItem>Edit</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleViewDashboard(restaurant.id)}>
+                        <LayoutDashboard className="mr-2 h-4 w-4" /> View Dashboard
+                    </DropdownMenuItem>
+                    <DropdownMenuItem>
+                        <Pencil className="mr-2 h-4 w-4" /> Edit
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </TableCell>

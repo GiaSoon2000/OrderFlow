@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -19,23 +20,28 @@ import {
 } from "@/components/ui/table";
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
 import { Badge } from "@/components/ui/badge";
-import { DollarSign, ListOrdered, Users } from "lucide-react";
+import { DollarSign, ListOrdered, Users, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
 import { firebaseToDate } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 type TopSellingItem = {
   name: string;
   total: number;
 };
 
-export default function RestaurantAdminDashboard() {
+function DashboardContent() {
   const { user, loading: authLoading } = useAuth();
+  const searchParams = useSearchParams();
+  const queryRestaurantId = searchParams.get('restaurantId');
+  
   const [todaysRevenue, setTodaysRevenue] = useState(0);
   const [todaysOrdersCount, setTodaysOrdersCount] = useState(0);
   const [avgOrderValue, setAvgOrderValue] = useState(0);
@@ -43,15 +49,27 @@ export default function RestaurantAdminDashboard() {
   const [topSellingItems, setTopSellingItems] = useState<TopSellingItem[]>([]);
   const [newOrderCount, setNewOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [restaurantName, setRestaurantName] = useState<string>("");
   const { toast } = useToast();
 
   useEffect(() => {
-    if (user?.restaurantId) {
+    const effectiveRestaurantId = (queryRestaurantId && (user?.role === 'CountryAdmin' || user?.role === 'WorldAdmin')) 
+      ? queryRestaurantId 
+      : user?.restaurantId;
+
+    if (effectiveRestaurantId) {
       const fetchData = async () => {
         setLoading(true);
         try {
-          const restaurantId = user.restaurantId;
+          const restaurantId = effectiveRestaurantId;
           const today = startOfToday();
+
+          // Fetch Restaurant Name for the title
+          const restoRef = doc(db, "restaurants", restaurantId);
+          const restoSnap = await getDoc(restoRef);
+          if (restoSnap.exists()) {
+            setRestaurantName(restoSnap.data().name);
+          }
 
           // Query for financial stats from 'transactions' collection
           const allTransactionsQuery = query(
@@ -121,7 +139,7 @@ export default function RestaurantAdminDashboard() {
     } else if (!authLoading) {
       setLoading(false);
     }
-  }, [user, authLoading, toast]);
+  }, [user, authLoading, toast, queryRestaurantId]);
   
   if (loading || authLoading) {
     return (
@@ -148,6 +166,22 @@ export default function RestaurantAdminDashboard() {
 
   return (
     <>
+      <div className="flex flex-col gap-4 mb-6">
+        {queryRestaurantId && (
+            <Link href="/country-admin/restaurants">
+                <Button variant="ghost" size="sm" className="-ml-2">
+                    <ArrowLeft className="mr-2 h-4 w-4" /> Back to Restaurants
+                </Button>
+            </Link>
+        )}
+        <div className="flex items-center justify-between">
+            <h1 className="text-2xl font-bold flex items-center gap-2">
+                {restaurantName ? `${restaurantName} Dashboard` : "Restaurant Dashboard"}
+                {queryRestaurantId && <Badge variant="secondary">Admin View</Badge>}
+            </h1>
+        </div>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2 md:gap-8 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -180,7 +214,7 @@ export default function RestaurantAdminDashboard() {
           </CardContent>
         </Card>
       </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-7 md:gap-8">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-7 md:gap-8 mt-8">
         <Card className="lg:col-span-4">
           <CardHeader>
             <CardTitle>Recent Orders</CardTitle>
@@ -238,4 +272,12 @@ export default function RestaurantAdminDashboard() {
       </div>
     </>
   );
+}
+
+export default function RestaurantAdminDashboard() {
+    return (
+        <Suspense fallback={<Skeleton className="h-screen w-full" />}>
+            <DashboardContent />
+        </Suspense>
+    )
 }
