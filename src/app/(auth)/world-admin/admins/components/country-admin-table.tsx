@@ -40,6 +40,7 @@ import type { User, Country } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { db } from "@/lib/firebase";
 import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
+import { forceResetUI } from "@/lib/utils";
 
 export function CountryAdminTable({ 
     initialAdmins, 
@@ -79,6 +80,7 @@ export function CountryAdminTable({
         await deleteDoc(doc(db, "users", userToDelete.id));
         toast({ title: "Admin Deleted", description: `Successfully removed ${userToDelete.email}.` });
         onAdminChange();
+        forceResetUI();
     } catch(e) { 
         console.error("Error deleting user:", e); 
         toast({ variant: 'destructive', title: 'Error', description: 'Could not delete admin.' });
@@ -117,7 +119,11 @@ export function CountryAdminTable({
         }
         onAdminChange();
         setIsFormOpen(false);
-        setCurrentUser(null);
+        // Buffered data reset to ensure UI integrity
+        setTimeout(() => {
+            setCurrentUser(null);
+            forceResetUI();
+        }, 400);
     } catch(e) { 
         console.error("Error saving admin:", e);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not save admin details.' });
@@ -125,6 +131,16 @@ export function CountryAdminTable({
         setIsSubmitting(false);
     }
   };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentUser(null);
+            forceResetUI();
+        }, 400);
+    }
+  }
 
   return (
     <>
@@ -191,7 +207,7 @@ export function CountryAdminTable({
         </Table>
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{currentUser ? "Edit Country Admin" : "Create Country Admin"}</DialogTitle>
@@ -220,7 +236,7 @@ export function CountryAdminTable({
                 </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Changes

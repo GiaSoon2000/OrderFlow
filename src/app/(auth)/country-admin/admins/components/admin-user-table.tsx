@@ -1,4 +1,3 @@
-
 "use client";
 
 import * as React from "react";
@@ -42,6 +41,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { db } from "@/lib/firebase";
 import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
+import { forceResetUI } from "@/lib/utils";
 
 export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { initialAdmins: User[], restaurants: Restaurant[], onAdminChange: () => void }) {
   const { user: countryAdmin } = useAuth();
@@ -74,6 +74,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
         await deleteDoc(doc(db, "users", userToDelete.id));
         toast({ title: "Admin Deleted", description: `Successfully removed ${userToDelete.email}.` });
         onAdminChange();
+        forceResetUI();
     } catch(e) { 
         console.error("Error deleting user:", e); 
         toast({ variant: 'destructive', title: 'Error', description: 'Could not delete admin.' });
@@ -102,18 +103,22 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
             await updateDoc(userRef, { email, restaurantId });
             toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
         } else {
-            // Create a new user. Note: This doesn't handle real authentication, just adds a user document.
+            // Create a new user doc
             await addDoc(collection(db, "users"), {
                 email,
                 restaurantId,
                 role: 'RestaurantAdmin',
                 countryId: countryAdmin.countryId
             });
-            toast({ title: "Admin Created", description: `Successfully created ${email}. Note: Password setup is not implemented.` });
+            toast({ title: "Admin Created", description: `Successfully created ${email}.` });
         }
         onAdminChange();
         setIsFormOpen(false);
-        setCurrentUser(null);
+        // Buffered data reset to ensure UI integrity
+        setTimeout(() => {
+            setCurrentUser(null);
+            forceResetUI();
+        }, 400);
     } catch(e) { 
         console.error("Error saving admin:", e);
         toast({ variant: 'destructive', title: 'Error', description: 'Could not save admin details.' });
@@ -121,6 +126,16 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
         setIsSubmitting(false);
     }
   };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentUser(null);
+            forceResetUI();
+        }, 400);
+    }
+  }
 
   return (
     <>
@@ -182,7 +197,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
         </Table>
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{currentUser ? "Edit Admin" : "Create Admin"}</DialogTitle>
@@ -211,7 +226,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
                 </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save Changes

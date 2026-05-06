@@ -1,4 +1,3 @@
-
 "use client";
 
 import Image from 'next/image';
@@ -39,6 +38,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
+import { forceResetUI } from '@/lib/utils';
 
 export function QrList() {
     const { user } = useAuth();
@@ -125,7 +125,11 @@ export function QrList() {
             }
             fetchTables();
             setIsFormOpen(false);
-            setCurrentTable(null);
+            // Buffered reset to prevent cleanup race condition
+            setTimeout(() => {
+                setCurrentTable(null);
+                forceResetUI();
+            }, 400);
         } catch (error) {
             console.error("Error saving table:", error);
             toast({ variant: 'destructive', title: 'Error', description: 'Could not save table.' });
@@ -145,8 +149,21 @@ export function QrList() {
             toast({ variant: 'destructive', title: 'Error', description: 'Could not delete table.' });
         }
         setIsAlertOpen(false);
-        setCurrentTable(null);
+        setTimeout(() => {
+            setCurrentTable(null);
+            forceResetUI();
+        }, 400);
     };
+
+    const handleFormOpenChange = (open: boolean) => {
+        setIsFormOpen(open);
+        if (!open) {
+            setTimeout(() => {
+                setCurrentTable(null);
+                forceResetUI();
+            }, 400);
+        }
+    }
 
     const getQrUrl = (table: QRTable) => {
         if (!origin || !restaurantId) return '';
@@ -236,7 +253,7 @@ export function QrList() {
                 })}
             </div>
             
-            <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+            <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>{currentTable ? "Edit Table" : "Add New Table"}</DialogTitle>
@@ -252,7 +269,7 @@ export function QrList() {
                             </div>
                         </div>
                         <DialogFooter>
-                            <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+                            <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
                             <Button type="submit" disabled={isSubmitting}>
                                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                 Save
@@ -262,7 +279,7 @@ export function QrList() {
                 </DialogContent>
             </Dialog>
 
-            <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
+            <AlertDialog open={isAlertOpen} onOpenChange={(v) => { setIsAlertOpen(v); if(!v) { forceResetUI(); } }}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>

@@ -1,4 +1,3 @@
-
 "use client";
 
 import * as React from "react";
@@ -47,6 +46,7 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRouter } from "next/navigation";
+import { forceResetUI } from "@/lib/utils";
 
 export function CountryTable() {
   const router = useRouter();
@@ -165,7 +165,10 @@ export function CountryTable() {
       }
       fetchData();
       setIsFormOpen(false);
-      setCurrentCountry(null);
+      setTimeout(() => {
+          setCurrentCountry(null);
+          forceResetUI();
+      }, 400);
     } catch (error) {
       console.error("Error saving country:", error);
       toast({ variant: "destructive", title: "Database Error", description: "Could not save country." });
@@ -186,8 +189,21 @@ export function CountryTable() {
         }
     }
     setIsAlertOpen(false);
-    setCurrentCountry(null);
+    setTimeout(() => {
+        setCurrentCountry(null);
+        forceResetUI();
+    }, 400);
   };
+
+  const handleFormOpenChange = (open: boolean) => {
+    setIsFormOpen(open);
+    if (!open) {
+        setTimeout(() => {
+            setCurrentCountry(null);
+            forceResetUI();
+        }, 400);
+    }
+  }
   
   if (loading) {
     return (
@@ -263,7 +279,7 @@ export function CountryTable() {
         </Table>
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={isFormOpen} onOpenChange={handleFormOpenChange}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>{currentCountry ? "Edit Country" : "Create Country"}</DialogTitle>
@@ -279,11 +295,11 @@ export function CountryTable() {
               </div>
               <div className="flex items-center gap-4">
                 <Label htmlFor="status">Status is Active</Label>
-                <Switch id="status" name="status" defaultChecked={currentCountry ? currentCountry.status === 'active' : true} />
+                <Switch id="status" name="status" defaultChecked={currentCountry ? country.status === 'active' : true} />
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => handleFormOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Save changes
@@ -293,7 +309,7 @@ export function CountryTable() {
         </DialogContent>
       </Dialog>
       
-      <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
+      <AlertDialog open={isAlertOpen} onOpenChange={(v) => { setIsAlertOpen(v); if(!v) forceResetUI(); }}>
         <AlertDialogContent>
             <AlertDialogHeader>
                 <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
