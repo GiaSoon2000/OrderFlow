@@ -13,8 +13,7 @@ import { cn, firebaseToDate } from '@/lib/utils';
 import { format, subDays, startOfMonth, endOfMonth, startOfYear, endOfYear, startOfToday } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { Transaction } from '@/lib/types';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import {
   Select,
@@ -55,19 +54,12 @@ export default function TransactionHistoryPage() {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const q = query(
-          collection(db, "transactions"),
-          where('restaurantId', '==', user.restaurantId)
-        );
-        const docSnapshots = await getDocs(q);
-        const newTransactions = docSnapshots.docs.map(doc => ({
-          ...doc.data(),
-          id: doc.id,
-          createdAt: firebaseToDate(doc.data().createdAt),
+        const rawData = await api.transactions.list({ restaurantId: user.restaurantId });
+        const newTransactions = (rawData as any[]).map(t => ({
+          ...t,
+          createdAt: firebaseToDate(t.createdAt),
         })) as Transaction[];
-
         newTransactions.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-
         setAllTransactions(newTransactions);
       } catch (e) {
         console.error("Failed to load transactions", e);

@@ -30,8 +30,8 @@ import { Bot, Eye, XCircle, Loader2 } from "lucide-react";
 import { AiBatcher } from "./ai-batcher";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/components/auth/auth-provider";
-import { db } from "@/lib/firebase";
-import { collection, query, where, onSnapshot, updateDoc, doc, getDocs, writeBatch } from "firebase/firestore";
+import { api } from "@/lib/api";
+import { subscribeToOrders } from "@/lib/socket";
 import { firebaseToDate, cn, forceResetUI } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -79,53 +79,38 @@ export function OrderBoard() {
   const fetchPrinters = useCallback(async () => {
     if (!restaurantId) return;
     try {
-        const printerQuery = query(collection(db, "printers"), where("restaurantId", "==", restaurantId));
-        const querySnapshot = await getDocs(printerQuery);
-        setPrinters(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[]);
-    } catch (error) {
-        console.error("Error fetching printers:", error);
-    }
+      const data = await api.printers.list(restaurantId);
+      setPrinters(data as Printer[]);
+    } catch (error) { console.error("Error fetching printers:", error); }
   }, [restaurantId]);
 
   const fetchTables = useCallback(async () => {
     if (!restaurantId) return;
     try {
-        const tableQuery = query(collection(db, "qrTables"), where("restaurantId", "==", restaurantId));
-        const querySnapshot = await getDocs(tableQuery);
-        setTables(querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[]);
-    } catch (error) {
-        console.error("Error fetching tables:", error);
-    }
+      const data = await api.qrTables.list(restaurantId);
+      setTables(data as QRTable[]);
+    } catch (error) { console.error("Error fetching tables:", error); }
   }, [restaurantId]);
 
-
   useEffect(() => {
-    if (!restaurantId) {
-        setLoading(false);
-        return;
-    };
+    if (!restaurantId) { setLoading(false); return; }
 
     setLoading(true);
     fetchPrinters();
     fetchTables();
 
-    const q = query(
-        collection(db, "orders"), 
-        where("restaurantId", "==", restaurantId),
-        where("status", "in", ["new", "accepted", "preparing", "ready"])
-    );
-    
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      const fetchedOrders = querySnapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        createdAt: firebaseToDate(doc.data().createdAt),
-      })) as Order[];
-      setOrders(fetchedOrders);
-      setLoading(false);
-    });
+    const fetchOrders = async () => {
+      try {
+        const data = await api.orders.list({ restaurantId, status: 'new,accepted,preparing,ready' });
+        setOrders((data as any[]).map(o => ({ ...o, createdAt: firebaseToDate(o.createdAt) })) as Order[]);
+        setLoading(false);
+      } catch (e) { console.error("Error fetching orders:", e); }
+    };
 
-    return () => unsubscribe();
+    fetchOrders();
+    // Live updates via WebSocket — refetch whenever an order changes for this restaurant.
+    const unsubscribe = subscribeToOrders(restaurantId, fetchOrders);
+    return unsubscribe;
   }, [restaurantId, fetchPrinters, fetchTables]);
 
   const simulateStationPrinting = (order: Order) => {
@@ -150,15 +135,11 @@ export function OrderBoard() {
 
   const handleUpdateStatus = async (order: Order, newStatus: OrderStatus) => {
     try {
-        const orderRef = doc(db, 'orders', order.id);
-        await updateDoc(orderRef, { status: newStatus });
-        
-        if (newStatus === 'accepted') {
-            simulateStationPrinting(order);
-        }
+      await api.orders.update(order.id, { status: newStatus });
+      if (newStatus === 'accepted') simulateStationPrinting(order);
     } catch (e) {
-        console.error("Failed to update status", e);
-        toast({ variant: 'destructive', title: "Error", description: "Could not update order status." });
+      console.error("Failed to update status", e);
+      toast({ variant: 'destructive', title: "Error", description: "Could not update order status." });
     }
   };
 
@@ -211,16 +192,8 @@ export function OrderBoard() {
             paymentMethod: selectedPaymentMethod,
         };
         
-        const batch = writeBatch(db);
-        const transactionRef = doc(collection(db, 'transactions'));
-        batch.set(transactionRef, transactionPayload);
-        
-        ordersForPayment.forEach(o => {
-            const orderRef = doc(db, 'orders', o.id);
-            batch.update(orderRef, { status: 'completed' });
-        });
-        
-        await batch.commit();
+        await api.transactions.create(transactionPayload);
+        await Promise.all(ordersForPayment.map(o => api.orders.update(o.id, { status: 'completed' })));
 
         toast({
             title: 'Transaction Complete',

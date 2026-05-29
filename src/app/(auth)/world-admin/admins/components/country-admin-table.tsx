@@ -38,8 +38,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import type { User, Country } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
-import { db } from "@/lib/firebase";
-import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { forceResetUI } from "@/lib/utils";
 
 export function CountryAdminTable({ 
@@ -77,7 +76,7 @@ export function CountryAdminTable({
   
   const handleDelete = async (userToDelete: User) => {
     try {
-        await deleteDoc(doc(db, "users", userToDelete.id));
+        await api.users.delete(userToDelete.id);
         toast({ title: "Admin Deleted", description: `Successfully removed ${userToDelete.email}.` });
         onAdminChange();
         forceResetUI();
@@ -104,17 +103,10 @@ export function CountryAdminTable({
 
     try {
         if (currentUser) {
-            // Edit
-            const userRef = doc(db, "users", currentUser.id);
-            await updateDoc(userRef, { email, countryId });
+            await api.users.update(currentUser.id, { email, countryId });
             toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
         } else {
-            // Create a new user document
-            await addDoc(collection(db, "users"), {
-                email,
-                countryId,
-                role: 'CountryAdmin',
-            });
+            await api.users.create({ email, countryId, role: 'CountryAdmin' });
             toast({ title: "Admin Created", description: `Successfully created ${email}.` });
         }
         onAdminChange();

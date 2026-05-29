@@ -29,8 +29,7 @@ import { PlusCircle, Edit, Sparkles, Loader2 } from 'lucide-react';
 import type { MenuCategory, MenuItem } from '@/lib/types';
 import { generateMenuItemDescription } from '@/ai/flows/menu-item-description-generator';
 import { useAuth } from '@/components/auth/auth-provider';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, addDoc, updateDoc, doc } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import { Skeleton } from '@/components/ui/skeleton';
 import { forceResetUI } from '@/lib/utils';
 
@@ -51,30 +50,16 @@ export function MenuEditor() {
         if (!user?.restaurantId) return;
         setLoading(true);
         try {
-            const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', user.restaurantId));
-            const menuSnapshot = await getDocs(menuQuery);
-            if (menuSnapshot.empty) {
+            const menus = await api.menus.getFull(user.restaurantId);
+            if (!menus || menus.length === 0) {
                 setCategories([]);
                 setItems([]);
                 return;
             }
-            const menu = { ...menuSnapshot.docs[0].data(), id: menuSnapshot.docs[0].id };
-            
-            const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menu.id));
-            const catSnapshot = await getDocs(catQuery);
-            const fetchedCategories = catSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuCategory[];
-            setCategories(fetchedCategories);
-
-            const categoryIds = fetchedCategories.map(c => c.id);
-
-            if (categoryIds.length > 0) {
-                const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', categoryIds));
-                const itemsSnapshot = await getDocs(itemsQuery);
-                const fetchedItems = itemsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as MenuItem[];
-                setItems(fetchedItems);
-            } else {
-                setItems([]);
-            }
+            const allCategories = (menus as any[]).flatMap(m => m.categories || []) as MenuCategory[];
+            const allItems = allCategories.flatMap((c: any) => c.items || []) as MenuItem[];
+            setCategories(allCategories);
+            setItems(allItems);
         } catch (e) {
             console.error("Failed to load menu:", e);
         } finally {
@@ -115,19 +100,11 @@ export function MenuEditor() {
 
         try {
             if (currentItem.id) {
-                const itemRef = doc(db, 'menuItems', currentItem.id);
-                await updateDoc(itemRef, { name, description, price, available });
+                await api.menuItems.update(currentItem.id, { name, description, price, available });
                 toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
             } else {
-                const newItemData = { 
-                    ...currentItem, 
-                    name, 
-                    description, 
-                    price, 
-                    available, 
-                };
-                delete (newItemData as any).id;
-                await addDoc(collection(db, 'menuItems'), newItemData);
+                const { id: _id, ...newItemData } = { ...currentItem, name, description, price, available };
+                await api.menuItems.create(newItemData);
                 toast({ title: "Item Created", description: `Successfully created ${name}.` });
             }
             fetchData();

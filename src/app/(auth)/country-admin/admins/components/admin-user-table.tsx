@@ -39,8 +39,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { User, Restaurant } from "@/lib/types";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Badge } from "@/components/ui/badge";
-import { db } from "@/lib/firebase";
-import { addDoc, updateDoc, deleteDoc, doc, collection } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { forceResetUI } from "@/lib/utils";
 
 export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { initialAdmins: User[], restaurants: Restaurant[], onAdminChange: () => void }) {
@@ -71,7 +70,7 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
   
   const handleDelete = async (userToDelete: User) => {
     try {
-        await deleteDoc(doc(db, "users", userToDelete.id));
+        await api.users.delete(userToDelete.id);
         toast({ title: "Admin Deleted", description: `Successfully removed ${userToDelete.email}.` });
         onAdminChange();
         forceResetUI();
@@ -98,18 +97,10 @@ export function AdminUserTable({ initialAdmins, restaurants, onAdminChange }: { 
 
     try {
         if (currentUser) {
-            // Edit
-            const userRef = doc(db, "users", currentUser.id);
-            await updateDoc(userRef, { email, restaurantId });
+            await api.users.update(currentUser.id, { email, restaurantId });
             toast({ title: "Admin Updated", description: `Successfully updated ${email}.` });
         } else {
-            // Create a new user doc
-            await addDoc(collection(db, "users"), {
-                email,
-                restaurantId,
-                role: 'RestaurantAdmin',
-                countryId: countryAdmin.countryId
-            });
+            await api.users.create({ email, restaurantId, role: 'RestaurantAdmin', countryId: countryAdmin.countryId });
             toast({ title: "Admin Created", description: `Successfully created ${email}.` });
         }
         onAdminChange();

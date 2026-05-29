@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  WorldAdmin
+  CountryAdmin
+  RestaurantAdmin
+}
+
+enum Status {
+  active
+  inactive
+}
+
+enum OrderStatus {
+  new
+  accepted
+  preparing
+  ready
+  completed
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  failed
+}
+
+enum OrderType {
+  dine_in
+  take_away
+}
+
+enum PaymentMethod {
+  cash
+  card
+  e_wallet
+}
+
+enum PrinterStation {
+  kitchen
+  bar
+  cashier
+}
+
+enum MenuItemStation {
+  kitchen
+  bar
+}
+
+enum InventoryUnit {
+  kg
+  liters
+  units
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  role         UserRole
+  countryId    String?
+  restaurantId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  country    Country?    @relation(fields: [countryId], references: [id])
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id])
+}
+
+model Country {
+  id        String   @id @default(uuid())
+  name      String
+  status    Status   @default(active)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  restaurants Restaurant[]
+  users       User[]
+}
+
+model Restaurant {
+  id              String   @id @default(uuid())
+  name            String
+  countryId       String
+  address         String
+  status          Status   @default(active)
+  stripeAccountId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  country        Country         @relation(fields: [countryId], references: [id])
+  users          User[]
+  menus          Menu[]
+  qrTables       QrTable[]
+  orders         Order[]
+  transactions   Transaction[]
+  printers       Printer[]
+  inventoryItems InventoryItem[]
+}
+
+model Menu {
+  id           String   @id @default(uuid())
+  restaurantId String
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  categories MenuCategory[]
+}
+
+model MenuCategory {
+  id        String   @id @default(uuid())
+  menuId    String
+  name      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  menu  Menu       @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  items MenuItem[]
+}
+
+model MenuItem {
+  id          String          @id @default(uuid())
+  categoryId  String
+  name        String
+  description String          @default("")
+  price       Decimal         @db.Decimal(10, 2)
+  imageUrl    String          @default("")
+  imageHint   String          @default("")
+  available   Boolean         @default(true)
+  station     MenuItemStation
+  recipe      Json?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  category MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+}
+
+model QrTable {
+  id           String   @id @default(uuid())
+  restaurantId String
+  tableName    String
+  qrUrl        String   @default("")
+  status       Status   @default(active)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orders     Order[]
+}
+
+model Order {
+  id            String        @id @default(uuid())
+  restaurantId  String
+  tableId       String
+  items         Json
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  status        OrderStatus   @default(new)
+  paymentStatus PaymentStatus @default(pending)
+  orderType     OrderType
+  pax           Int           @default(1)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  restaurant  Restaurant   @relation(fields: [restaurantId], references: [id])
+  table       QrTable      @relation(fields: [tableId], references: [id])
+  transaction Transaction?
+}
+
+model Transaction {
+  id            String        @id @default(uuid())
+  orderId       String        @unique
+  restaurantId  String
+  tableId       String
+  items         Json
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  paymentMethod PaymentMethod
+  pax           Int           @default(1)
+  orderType     OrderType
+  createdAt     DateTime      @default(now())
+
+  order      Order      @relation(fields: [orderId], references: [id])
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+}
+
+model Printer {
+  id           String         @id @default(uuid())
+  restaurantId String
+  name         String
+  ipAddress    String
+  station      PrinterStation
+  status       String         @default("offline")
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model InventoryItem {
+  id           String        @id @default(uuid())
+  restaurantId String
+  name         String
+  stock        Decimal       @db.Decimal(10, 3)
+  unit         InventoryUnit
+  reorderLevel Decimal       @db.Decimal(10, 3)
+  supplier     String        @default("")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}

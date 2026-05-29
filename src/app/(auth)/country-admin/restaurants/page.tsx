@@ -7,8 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { Country, Transaction, Restaurant, Order } from '@/lib/types';
 import { RestaurantTable } from '../components/restaurant-table';
 import { Utensils, BaggageClaim } from 'lucide-react';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, documentId } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import { firebaseToDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 
@@ -36,60 +35,30 @@ export default function CountryRestaurantsPage() {
     }
     setLoading(true);
     try {
-      const countryQuery = query(collection(db, 'countries'), where(documentId(), '==', user.countryId));
-      const countrySnapshot = await getDocs(countryQuery);
-      const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
+      const [allCountries, countryRestaurants, rawTransactions, rawOrders] = await Promise.all([
+        api.countries.list(),
+        api.restaurants.list({ countryId: user.countryId }),
+        api.transactions.list({ countryId: user.countryId }),
+        api.orders.list({ countryId: user.countryId }),
+      ]);
+
+      const currentCountry = (allCountries as Country[]).find(c => c.id === user.countryId) || null;
       setCountry(currentCountry);
+      setRestaurants(countryRestaurants as Restaurant[]);
 
-      if (currentCountry) {
-        const restaurantsQuery = query(collection(db, 'restaurants'), where('countryId', '==', currentCountry.id));
-        const restaurantsSnapshot = await getDocs(restaurantsQuery);
-        const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
-        setRestaurants(countryRestaurants);
-        
-        const restaurantIds = countryRestaurants.map(r => r.id);
-        if (restaurantIds.length > 0) {
-            const transactionPromises = [];
-            const orderPromises = [];
-            for (let i = 0; i < restaurantIds.length; i += 30) {
-                const batchIds = restaurantIds.slice(i, i + 30);
-                const transactionsQuery = query(collection(db, 'transactions'), where('restaurantId', 'in', batchIds));
-                transactionPromises.push(getDocs(transactionsQuery));
+      const currentCountryTransactions = (rawTransactions as any[]).map(t => ({ ...t, createdAt: firebaseToDate(t.createdAt) })) as Transaction[];
+      const currentCountryOrders = (rawOrders as any[]).map(o => ({ ...o, createdAt: firebaseToDate(o.createdAt) })) as Order[];
+      setCountryTransactions(currentCountryTransactions);
+      setCountryOrders(currentCountryOrders);
 
-                const ordersQuery = query(collection(db, 'orders'), where('restaurantId', 'in', batchIds));
-                orderPromises.push(getDocs(ordersQuery));
-            }
-
-            const [transactionSnapshots, orderSnapshots] = await Promise.all([
-              Promise.all(transactionPromises),
-              Promise.all(orderPromises)
-            ]);
-            
-            const currentCountryTransactions = transactionSnapshots.flatMap(snapshot => 
-                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Transaction[]
-            );
-            setCountryTransactions(currentCountryTransactions);
-
-            const currentCountryOrders = orderSnapshots.flatMap(snapshot => 
-              snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
-            );
-            setCountryOrders(currentCountryOrders);
-
-
-            const dineInTransactions = currentCountryTransactions.filter(t => t.orderType === 'dine-in');
-            const takeAwayTransactions = currentCountryTransactions.filter(t => t.orderType === 'take-away');
-            setStats({
-                dineInCount: dineInTransactions.length,
-                takeAwayCount: takeAwayTransactions.length,
-                dineInRevenue: dineInTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
-                takeAwayRevenue: takeAwayTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
-            });
-        } else {
-          setStats({ dineInCount: 0, takeAwayCount: 0, dineInRevenue: 0, takeAwayRevenue: 0 });
-          setCountryTransactions([]);
-          setCountryOrders([]);
-        }
-      }
+      const dineInTransactions = currentCountryTransactions.filter(t => t.orderType === 'dine-in');
+      const takeAwayTransactions = currentCountryTransactions.filter(t => t.orderType === 'take-away');
+      setStats({
+          dineInCount: dineInTransactions.length,
+          takeAwayCount: takeAwayTransactions.length,
+          dineInRevenue: dineInTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
+          takeAwayRevenue: takeAwayTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
+      });
     } catch(e) {
       console.error("Error fetching restaurant data: ", e);
       toast({ variant: 'destructive', title: 'Error', description: 'Could not load restaurant data.' });

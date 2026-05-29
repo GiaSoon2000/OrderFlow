@@ -42,8 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Country, Restaurant, Transaction } from "@/lib/types";
-import { db } from "@/lib/firebase";
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRouter } from "next/navigation";
 import { forceResetUI } from "@/lib/utils";
@@ -63,19 +62,14 @@ export function CountryTable() {
   const fetchData = React.useCallback(async () => {
     setLoading(true);
     try {
-        const [countriesSnapshot, restaurantsSnapshot, transactionsSnapshot] = await Promise.all([
-            getDocs(collection(db, "countries")),
-            getDocs(collection(db, "restaurants")),
-            getDocs(collection(db, "transactions")),
+        const [fetchedCountries, fetchedRestaurants, fetchedTransactions] = await Promise.all([
+            api.countries.list(),
+            api.restaurants.list(),
+            api.transactions.list(),
         ]);
-        const fetchedCountries = countriesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Country[];
-        setCountries(fetchedCountries);
-
-        const fetchedRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
-        setAllRestaurants(fetchedRestaurants);
-
-        const fetchedTransactions = transactionsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Transaction[];
-        setAllTransactions(fetchedTransactions);
+        setCountries(fetchedCountries as Country[]);
+        setAllRestaurants(fetchedRestaurants as Restaurant[]);
+        setAllTransactions(fetchedTransactions as Transaction[]);
     } catch(e) {
         console.error("Failed to load data from Firestore", e);
         toast({ variant: "destructive", title: "Error", description: "Could not load country data." });
@@ -156,11 +150,10 @@ export function CountryTable() {
 
     try {
       if (currentCountry) {
-        const countryRef = doc(db, "countries", currentCountry.id);
-        await updateDoc(countryRef, { name, status });
+        await api.countries.update(currentCountry.id, { name, status });
         toast({ title: "Country Updated", description: `Successfully updated ${name}.` });
       } else {
-        await addDoc(collection(db, "countries"), { name, status });
+        await api.countries.create({ name, status });
         toast({ title: "Country Created", description: `Successfully created ${name}.` });
       }
       fetchData();
@@ -180,7 +173,7 @@ export function CountryTable() {
   const confirmDelete = async () => {
     if (currentCountry) {
         try {
-            await deleteDoc(doc(db, "countries", currentCountry.id));
+            await api.countries.delete(currentCountry.id);
             toast({ title: "Country Deleted", description: `Successfully deleted ${currentCountry.name}.` });
             fetchData();
         } catch (error) {

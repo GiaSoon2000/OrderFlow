@@ -23,8 +23,8 @@ import { PlaceHolderImages } from '@/lib/placeholder-images';
 import type { Restaurant, MenuCategory, MenuItem, Order, OrderType, OrderStatus } from '@/lib/types';
 import { cn, firebaseToDate, forceResetUI } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { api } from '@/lib/api';
+import { subscribeToOrders } from '@/lib/socket';
 
 interface OrderUIProps {
   restaurant: Restaurant;
@@ -72,29 +72,12 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
   const fetchMenu = useCallback(async () => {
     setLoadingMenu(true);
     try {
-      const menuQuery = query(collection(db, 'menus'), where('restaurantId', '==', restaurant.id));
-      const menuSnapshot = await getDocs(menuQuery);
-      if (menuSnapshot.empty) {
-        setCategories([]);
-        setItems([]);
-        return;
-      };
-
-      const menuId = menuSnapshot.docs[0].id;
-      const catQuery = query(collection(db, 'menuCategories'), where('menuId', '==', menuId));
-      const catSnapshot = await getDocs(catQuery);
-      const fetchedCategories = catSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuCategory[];
+      const menus = await api.menus.getFull(restaurant.id);
+      if (!menus || menus.length === 0) { setCategories([]); setItems([]); return; }
+      const fetchedCategories = (menus as any[]).flatMap(m => m.categories || []) as MenuCategory[];
+      const fetchedItems = fetchedCategories.flatMap((c: any) => c.items || []) as MenuItem[];
       setCategories(fetchedCategories);
-
-      const catIds = fetchedCategories.map(c => c.id);
-      if (catIds.length > 0) {
-        const itemsQuery = query(collection(db, 'menuItems'), where('categoryId', 'in', catIds));
-        const itemsSnapshot = await getDocs(itemsQuery);
-        const fetchedItems = itemsSnapshot.docs.map(d => ({ ...d.data(), id: d.id })) as MenuItem[];
-        setItems(fetchedItems);
-      } else {
-        setItems([]);
-      }
+      setItems(fetchedItems);
     } catch (error) {
       console.error("Error fetching menu:", error);
       toast({ variant: 'destructive', title: 'Error', description: 'Could not load the menu.' });
@@ -108,49 +91,33 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
   }, [fetchMenu]);
 
   useEffect(() => {
-    const q = query(
-      collection(db, 'orders'),
-      where('restaurantId', '==', restaurant.id),
-      where('tableId', '==', tableId)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const fetchOrders = async () => {
       try {
-        const allOrdersForTable = snapshot.docs.map(doc => ({
-          ...doc.data(),
-          id: doc.id,
-          createdAt: firebaseToDate(doc.data().createdAt)
-        })) as Order[];
-        
+        const rawOrders = await api.orders.list({ restaurantId: restaurant.id, tableId });
+        const allOrdersForTable = (rawOrders as any[]).map(o => ({ ...o, createdAt: firebaseToDate(o.createdAt) })) as Order[];
+
         const activeOrders = allOrdersForTable.filter(o => ['new', 'accepted', 'preparing', 'ready'].includes(o.status));
 
         if (activeOrders.length > 0) {
-            const currentSessionOrders = [...allOrdersForTable].filter(o => o.status !== 'completed');
-            currentSessionOrders.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-
-            setSessionOrders(currentSessionOrders);
-            
-            if (screen === 'loading' || screen === 'setup') {
-              setScreen('status');
-            }
-
-            const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
-            if(referenceOrder) {
-                setPax(referenceOrder.pax);
-                setOrderType(referenceOrder.orderType);
-            }
+          const currentSessionOrders = [...allOrdersForTable].filter(o => o.status !== 'completed');
+          currentSessionOrders.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+          setSessionOrders(currentSessionOrders);
+          if (screen === 'loading' || screen === 'setup') setScreen('status');
+          const referenceOrder = currentSessionOrders.find(o => o.status !== 'cancelled') || currentSessionOrders[0];
+          if (referenceOrder) { setPax(referenceOrder.pax); setOrderType(referenceOrder.orderType); }
         } else {
           setSessionOrders([]);
-          if (screen === 'status' || screen === 'loading') {
-            startNewOrder();
-          }
+          if (screen === 'status' || screen === 'loading') startNewOrder();
         }
       } catch (error) {
-        console.error("Error processing order snapshot:", error);
+        console.error("Error fetching orders:", error);
       }
-    });
+    };
 
-    return () => unsubscribe();
+    fetchOrders();
+    // Live updates via WebSocket — refetch when any order for this restaurant changes.
+    const unsubscribe = subscribeToOrders(restaurant.id, fetchOrders);
+    return unsubscribe;
   }, [restaurant.id, tableId, startNewOrder, screen]);
 
 
@@ -198,11 +165,10 @@ export function OrderUI({ restaurant, tableId, tableName }: OrderUIProps) {
             totalAmount: totalPrice,
             status: 'new' as OrderStatus,
             paymentStatus: 'paid' as const,
-            createdAt: serverTimestamp(),
             pax: hasActiveOrders ? sessionOrders.find(o=>o.status !== 'cancelled')!.pax : pax,
             orderType: hasActiveOrders ? sessionOrders.find(o=>o.status !== 'cancelled')!.orderType : orderType,
         };
-        await addDoc(collection(db, 'orders'), newOrderPayload);
+        await api.orders.create(newOrderPayload);
         
         setIsCartOpen(false);
         // Delay resetting cart to allow UI closure and backdrop cleanup

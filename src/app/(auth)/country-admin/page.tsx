@@ -10,8 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { Country, Transaction, Restaurant, Order } from '@/lib/types';
 import { RestaurantTable } from './components/restaurant-table';
 import { subDays, startOfDay } from 'date-fns';
-import { db } from '@/lib/firebase';
-import { collection, getDocs, query, where, documentId } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import { firebaseToDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
@@ -55,54 +54,28 @@ function CountryDashboardContent() {
       const fetchData = async () => {
         setLoading(true);
         try {
-          // Fetch country
-          const countryQuery = query(collection(db, "countries"), where(documentId(), "==", effectiveCountryId));
-          const countrySnapshot = await getDocs(countryQuery);
-          const currentCountry = countrySnapshot.docs.length > 0 ? { ...countrySnapshot.docs[0].data(), id: countrySnapshot.docs[0].id } as Country : null;
+          const [allCountries, countryRestaurants, rawTransactions, rawOrders] = await Promise.all([
+            api.countries.list(),
+            api.restaurants.list({ countryId: effectiveCountryId }),
+            api.transactions.list({ countryId: effectiveCountryId }),
+            api.orders.list({ countryId: effectiveCountryId }),
+          ]);
+
+          const currentCountry = (allCountries as Country[]).find(c => c.id === effectiveCountryId) || null;
           setCountry(currentCountry);
+          setRestaurants(countryRestaurants as Restaurant[]);
 
           if (currentCountry) {
-            // Fetch restaurants in the country
-            const restaurantsQuery = query(collection(db, "restaurants"), where("countryId", "==", currentCountry.id));
-            const restaurantsSnapshot = await getDocs(restaurantsQuery);
-            const countryRestaurants = restaurantsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Restaurant[];
-            setRestaurants(countryRestaurants);
+            const currentCountryTransactions = (rawTransactions as any[]).map(t => ({ ...t, createdAt: firebaseToDate(t.createdAt) })) as Transaction[];
+            const currentCountryOrders = (rawOrders as any[]).map(o => ({ ...o, createdAt: firebaseToDate(o.createdAt) })) as Order[];
+            setCountryTransactions(currentCountryTransactions);
+            setCountryOrders(currentCountryOrders);
 
-            const restaurantIds = countryRestaurants.map(r => r.id);
-            if (restaurantIds.length === 0) {
+            if (countryRestaurants.length === 0) {
               setStats({ revenue: 0, orders: 0, restaurantCount: 0, totalGuests: 0, revenueChange: 0, ordersChange: 0, guestsChange: 0 });
-              setCountryTransactions([]);
-              setCountryOrders([]);
               setLoading(false);
               return;
             }
-            
-            // Fetch transactions and orders for those restaurants - using batched 'in' queries
-            const transactionPromises = [];
-            const orderPromises = [];
-            for (let i = 0; i < restaurantIds.length; i += 30) {
-                const batchIds = restaurantIds.slice(i, i + 30);
-                const transactionsQuery = query(collection(db, "transactions"), where("restaurantId", "in", batchIds));
-                transactionPromises.push(getDocs(transactionsQuery));
-
-                const ordersQuery = query(collection(db, "orders"), where("restaurantId", "in", batchIds));
-                orderPromises.push(getDocs(ordersQuery));
-            }
-            
-            const [transactionsSnapshots, orderSnapshots] = await Promise.all([
-              Promise.all(transactionPromises),
-              Promise.all(orderPromises)
-            ]);
-
-            const currentCountryTransactions = transactionsSnapshots.flatMap(snapshot => 
-                snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Transaction[]
-            );
-            setCountryTransactions(currentCountryTransactions);
-
-            const currentCountryOrders = orderSnapshots.flatMap(snapshot => 
-              snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[]
-            );
-            setCountryOrders(currentCountryOrders);
             
             // Calculate stats for the last 30 days
             const today = startOfDay(new Date());
@@ -129,6 +102,8 @@ function CountryDashboardContent() {
               ordersChange: calculatePercentageChange(last30DaysOrderCount, prev30DaysOrderCount),
               guestsChange: calculatePercentageChange(last30DaysGuests, prev30DaysGuests),
             });
+          } else {
+            setStats({ revenue: 0, orders: 0, restaurantCount: 0, totalGuests: 0, revenueChange: 0, ordersChange: 0, guestsChange: 0 });
           }
         } catch (error) {
             console.error("Error fetching country dashboard data:", error);

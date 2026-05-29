@@ -25,8 +25,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import type { Order, Transaction } from "@/lib/types";
 import { format, startOfToday } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
-import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { firebaseToDate } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
@@ -64,53 +63,28 @@ function DashboardContent() {
           const restaurantId = effectiveRestaurantId;
           const today = startOfToday();
 
-          // Fetch Restaurant Name for the title
-          const restoRef = doc(db, "restaurants", restaurantId);
-          const restoSnap = await getDoc(restoRef);
-          if (restoSnap.exists()) {
-            setRestaurantName(restoSnap.data().name);
-          }
+          const [restaurant, rawTransactions, rawOrders] = await Promise.all([
+            api.restaurants.get(restaurantId),
+            api.transactions.list({ restaurantId }),
+            api.orders.list({ restaurantId }),
+          ]);
 
-          // Query for financial stats from 'transactions' collection
-          const allTransactionsQuery = query(
-            collection(db, 'transactions'), 
-            where('restaurantId', '==', restaurantId)
-          );
-          const transactionsSnapshot = await getDocs(allTransactionsQuery);
-          const allTransactions = transactionsSnapshot.docs.map(doc => ({
-            ...doc.data(),
-            id: doc.id,
-            createdAt: firebaseToDate(doc.data().createdAt)
-          })) as Transaction[];
+          if (restaurant) setRestaurantName(restaurant.name);
+
+          const allTransactions = (rawTransactions as any[]).map(t => ({ ...t, createdAt: firebaseToDate(t.createdAt) })) as Transaction[];
+          const allOrders = (rawOrders as any[]).map(o => ({ ...o, createdAt: firebaseToDate(o.createdAt) })) as Order[];
 
           const todaysTransactions = allTransactions.filter(t => t.createdAt >= today);
-          
-          const revenue = todaysTransactions.reduce((sum, transaction) => sum + transaction.totalAmount, 0);
+          const revenue = todaysTransactions.reduce((sum, t) => sum + t.totalAmount, 0);
           const transactionCount = todaysTransactions.length;
 
           setTodaysRevenue(revenue);
           setTodaysOrdersCount(transactionCount);
           setAvgOrderValue(transactionCount > 0 ? revenue / transactionCount : 0);
 
-          // Query for recent 5 active orders for the restaurant
-          const ordersQuery = query(
-            collection(db, 'orders'),
-            where('restaurantId', '==', restaurantId)
-          );
-          const ordersSnapshot = await getDocs(ordersQuery);
-          const allOrders = ordersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: firebaseToDate(doc.data().createdAt) })) as Order[];
-          allOrders.sort((a,b) => b.createdAt.getTime() - a.createdAt.getTime());
-          const recentFetchedOrders = allOrders.slice(0, 5);
-          setRecentOrders(recentFetchedOrders);
-          
-          // Query for count of 'new' orders
-          const newOrdersQuery = query(
-            collection(db, 'orders'),
-            where('restaurantId', '==', restaurantId),
-            where('status', '==', 'new')
-          );
-          const newOrdersSnapshot = await getDocs(newOrdersQuery);
-          setNewOrderCount(newOrdersSnapshot.size);
+          allOrders.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          setRecentOrders(allOrders.slice(0, 5));
+          setNewOrderCount(allOrders.filter(o => o.status === 'new').length);
           
 
           // Calculate top selling items from today's transactions

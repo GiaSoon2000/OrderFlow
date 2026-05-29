@@ -7,8 +7,7 @@ import { Globe, Building, DollarSign, ListOrdered, TrendingUp } from "lucide-rea
 import { CountryTable } from "./components/country-table";
 import type { Transaction, Country, Restaurant } from "@/lib/types";
 import { Skeleton } from "@/components/ui/skeleton";
-import { db } from "@/lib/firebase";
-import { collection, getDocs } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { firebaseToDate } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -37,22 +36,18 @@ export default function WorldAdminDashboard() {
     const fetchData = async () => {
         setLoading(true);
         try {
-            const [transactionsSnapshot, countriesSnapshot, restaurantsSnapshot] = await Promise.all([
-            getDocs(collection(db, "transactions")),
-            getDocs(collection(db, "countries")),
-            getDocs(collection(db, "restaurants")),
+            const [rawTransactions, allCountries, allRestaurants] = await Promise.all([
+              api.transactions.list(),
+              api.countries.list(),
+              api.restaurants.list(),
             ]);
 
-            const allTransactions = transactionsSnapshot.docs.map(doc => ({
-                ...doc.data(),
-                id: doc.id,
-                createdAt: firebaseToDate(doc.data().createdAt)
+            const allTransactions = rawTransactions.map((t: any) => ({
+              ...t,
+              createdAt: firebaseToDate(t.createdAt),
             })) as Transaction[];
-            
-            setTransactions(allTransactions);
 
-            const allCountries = countriesSnapshot.docs.map(doc => doc.data()) as Country[];
-            const allRestaurants = restaurantsSnapshot.docs.map(doc => doc.data()) as Restaurant[];
+            setTransactions(allTransactions);
 
             const totalRevenue = allTransactions.reduce(
             (sum, transaction) => sum + transaction.totalAmount,

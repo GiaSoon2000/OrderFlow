@@ -51,8 +51,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import type { Printer } from "@/lib/types";
 import { useAuth } from "@/components/auth/auth-provider";
-import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { forceResetUI } from "@/lib/utils";
 
@@ -71,9 +70,7 @@ export function PrinterList() {
     if (!restaurantId) return;
     setLoading(true);
     try {
-        const q = query(collection(db, 'printers'), where('restaurantId', '==', restaurantId));
-        const querySnapshot = await getDocs(q);
-        const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as Printer[];
+        const items = await api.printers.list(restaurantId) as Printer[];
         setPrinters(items);
     } catch (e) {
         console.error("Failed to load printers from Firestore", e);
@@ -123,10 +120,10 @@ export function PrinterList() {
 
     try {
       if (currentPrinter) {
-        await updateDoc(doc(db, 'printers', currentPrinter.id), newDoc);
+        await api.printers.update(currentPrinter.id, newDoc);
         toast({ title: "Printer Updated", description: `Successfully updated ${name}.` });
       } else {
-        await addDoc(collection(db, 'printers'), newDoc);
+        await api.printers.create(newDoc);
         toast({ title: "Printer Created", description: `Successfully created ${name}.` });
       }
       fetchData();
@@ -147,7 +144,7 @@ export function PrinterList() {
   const confirmDelete = async () => {
     if (currentPrinter) {
         try {
-            await deleteDoc(doc(db, 'printers', currentPrinter.id));
+            await api.printers.delete(currentPrinter.id);
             toast({ title: "Printer Deleted", description: `Successfully deleted ${currentPrinter.name}.` });
             fetchData();
         } catch (error) {

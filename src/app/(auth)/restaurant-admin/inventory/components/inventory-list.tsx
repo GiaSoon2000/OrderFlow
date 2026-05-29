@@ -40,8 +40,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { InventoryItem } from "@/lib/types";
-import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { api } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { forceResetUI } from "@/lib/utils";
 
@@ -61,10 +60,8 @@ export function InventoryList() {
     if (!user?.restaurantId) return;
     setLoading(true);
     try {
-        const q = query(collection(db, 'inventoryItems'), where('restaurantId', '==', user.restaurantId));
-        const querySnapshot = await getDocs(q);
-        const items = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as InventoryItem[];
-        setInventory(items.sort((a, b) => a.name.localeCompare(b.name)));
+        const items = await api.inventory.list(user.restaurantId) as InventoryItem[];
+        setInventory(items);
     } catch (e) {
         console.error("Failed to load inventory:", e);
     } finally {
@@ -114,10 +111,10 @@ export function InventoryList() {
 
     try {
         if (currentItem) {
-            await updateDoc(doc(db, 'inventoryItems', currentItem.id), newDoc);
+            await api.inventory.update(currentItem.id, newDoc);
             toast({ title: "Item Updated", description: `Successfully updated ${name}.` });
         } else {
-            await addDoc(collection(db, 'inventoryItems'), newDoc);
+            await api.inventory.create(newDoc);
             toast({ title: "Item Created", description: `Successfully created ${name}.` });
         }
         fetchData();
@@ -150,7 +147,7 @@ export function InventoryList() {
     const newStock = currentItem.stock + additionalStock;
 
     try {
-        await updateDoc(doc(db, 'inventoryItems', currentItem.id), { stock: newStock });
+        await api.inventory.update(currentItem.id, { stock: newStock });
         fetchData();
         toast({ title: "Stock Updated", description: `${additionalStock} ${currentItem.unit} added.` });
         setIsStockOpen(false);
@@ -167,7 +164,7 @@ export function InventoryList() {
 
   const handleDelete = async (item: InventoryItem) => {
     try {
-        await deleteDoc(doc(db, 'inventoryItems', item.id));
+        await api.inventory.delete(item.id);
         toast({ title: "Item Deleted", description: `${item.name} removed.` });
         fetchData();
     } catch (error) {

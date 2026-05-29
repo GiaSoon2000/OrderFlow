@@ -5,8 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import type { User, Country } from '@/lib/types';
 import { CountryAdminTable } from './components/country-admin-table';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 export default function WorldAdminsPage() {
@@ -18,23 +17,12 @@ export default function WorldAdminsPage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Fetch all countries for the dropdown
-      const countriesQuery = query(collection(db, "countries"), orderBy("name", "asc"));
-      const countriesSnapshot = await getDocs(countriesQuery);
-      const allCountries = countriesSnapshot.docs.map(doc => ({
-          ...doc.data(), 
-          id: doc.id 
-      })) as Country[];
-      setCountries(allCountries);
-
-      // 2. Fetch all users with the role 'CountryAdmin'
-      const adminsQuery = query(collection(db, "users"), where("role", "==", "CountryAdmin"));
-      const adminsSnapshot = await getDocs(adminsQuery);
-      const allAdmins = adminsSnapshot.docs.map(doc => ({
-          ...doc.data(), 
-          id: doc.id 
-      })) as User[];
-      setAdmins(allAdmins);
+      const [allCountries, allAdmins] = await Promise.all([
+        api.countries.list(),
+        api.users.list({ role: 'CountryAdmin' }),
+      ]);
+      setCountries(allCountries as Country[]);
+      setAdmins(allAdmins as User[]);
 
     } catch (e) {
       console.error("Failed to load global administrators data", e);

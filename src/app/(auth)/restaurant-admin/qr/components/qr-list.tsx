@@ -10,8 +10,7 @@ import { Copy, Loader2, PlusCircle, MoreHorizontal } from 'lucide-react';
 import type { QRTable } from '@/lib/types';
 import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, addDoc, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { api } from '@/lib/api';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,10 +59,8 @@ export function QrList() {
       if (!restaurantId) return;
       setLoading(true);
       try {
-        const q = query(collection(db, 'qrTables'), where('restaurantId', '==', restaurantId));
-        const querySnapshot = await getDocs(q);
-        const restaurantTables = querySnapshot.docs.map(doc => ({...doc.data(), id: doc.id})) as QRTable[];
-        setTables(restaurantTables.sort((a, b) => a.tableName.localeCompare(b.tableName)));
+        const restaurantTables = await api.qrTables.list(restaurantId) as QRTable[];
+        setTables(restaurantTables);
       } catch (error) {
         console.error("Error fetching QR tables:", error);
         toast({
@@ -110,17 +107,11 @@ export function QrList() {
         }
 
         try {
-            if (currentTable) { // Editing
-                const tableRef = doc(db, 'qrTables', currentTable.id);
-                await updateDoc(tableRef, { tableName });
+            if (currentTable) {
+                await api.qrTables.update(currentTable.id, { tableName });
                 toast({ title: 'Table Updated', description: `Successfully updated ${tableName}.` });
-            } else { // Creating
-                await addDoc(collection(db, 'qrTables'), {
-                    tableName,
-                    restaurantId,
-                    status: 'active',
-                    qrUrl: '' // This can be generated on the fly
-                });
+            } else {
+                await api.qrTables.create({ tableName, restaurantId, status: 'active', qrUrl: '' });
                 toast({ title: 'Table Created', description: `Successfully created ${tableName}.` });
             }
             fetchTables();
@@ -141,7 +132,7 @@ export function QrList() {
     const confirmDelete = async () => {
         if (!currentTable) return;
         try {
-            await deleteDoc(doc(db, 'qrTables', currentTable.id));
+            await api.qrTables.delete(currentTable.id);
             toast({ title: "Table Deleted", description: `${currentTable.tableName} has been removed.` });
             fetchTables();
         } catch (error) {
